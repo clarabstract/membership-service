@@ -139,6 +139,7 @@ type Invite @spec(path: "entities.invite") {
   adminServices: [Service!]!
     @spec(path: "entities.invite.definitions.services-as-admin")
   tenancyGroup: TenancyGroup!
+  personId: ID
   madeBy: InviteMadeBy!
   madeByPerson: Person
   madeAt: DateTime!
@@ -548,13 +549,23 @@ type Mutation {
   """
   Makes a tenancy group with nobody in it. Two may have the same
   name. A name that breaks its format is bad input.
+
+  `id` is for a tenancy group that a service already keeps things
+  for: the tenant ID it has there. Refused when a tenancy group here
+  has it. Left out, it gets a new one.
   """
-  createTenancyGroup(name: String!): CreateTenancyGroupPayload!
+  createTenancyGroup(
+    name: String!
+    id: ID
+  ): CreateTenancyGroupPayload!
     @effect(kind: WRITE)
     @allow(roles: [OWNER])
     @spec(
       creates: [
         "entities.tenancy-group"
+      ]
+      enforces: [
+        "entities.tenancy-group.rules.own-id"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -592,6 +603,12 @@ type Mutation {
   when an invite for the same address still waits: withdraw that one
   first.
 
+  `personId` is for someone whose things a service already keeps: the
+  user ID they have there. The person this makes gets it. Refused
+  when a person here has it, or an invite that still waits is to give
+  it. It is not used when the Google account is somebody's already.
+  Left out, the person gets a new one.
+
   `services` are the ones it opens, at least one and none twice, each
   with the person's role there. The person joins `tenancyGroup`.
   Leave it out when there is only one tenancy group; with none or
@@ -602,6 +619,7 @@ type Mutation {
     address: String!
     services: [ServiceWithRole!]!
     tenancyGroup: ID
+    personId: ID
   ): AddPersonByAddressPayload!
     @effect(kind: WRITE)
     @allow(roles: [OWNER])
@@ -612,6 +630,7 @@ type Mutation {
       enforces: [
         "entities.invite.identity"
         "entities.invite.rules.group-known"
+        "entities.person.rules.own-id"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -1038,7 +1057,10 @@ union ChangeServiceAudienceError = NotFound | AudienceTaken
 
 type CreateTenancyGroupPayload {
   tenancyGroup: TenancyGroup
+  errors: [CreateTenancyGroupError!]!
 }
+
+union CreateTenancyGroupError = TenancyGroupIdTaken
 
 type RenameTenancyGroupPayload {
   tenancyGroup: TenancyGroup
@@ -1056,6 +1078,7 @@ union AddPersonByAddressError =
   | NotFound
   | TenancyGroupNotNamed
   | AddressAlreadyWaiting
+  | PersonIdTaken
 
 type CreateInviteCodePayload {
   invite: Invite
@@ -1186,6 +1209,29 @@ type TenancyGroupNotNamed implements Error
   @spec(
     path:
       "entities.invite.rules.group-known"
+  ) {
+  message: String!
+}
+
+"""
+A tenancy group has this ID already.
+"""
+type TenancyGroupIdTaken implements Error
+  @spec(
+    path:
+      "entities.tenancy-group.rules.own-id"
+  ) {
+  message: String!
+}
+
+"""
+A person has this ID already, or an invite that still waits is to
+give it.
+"""
+type PersonIdTaken implements Error
+  @spec(
+    path:
+      "entities.person.rules.own-id"
   ) {
   message: String!
 }

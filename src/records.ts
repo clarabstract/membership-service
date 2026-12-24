@@ -82,7 +82,7 @@ export async function findAccesses(
 export async function findInvites(tx: Tx, { id = null, status = null, after = '0', limit = 1 }: Filter<{ status: string }>) {
   return tx<Row[]>`
     select * from (
-      select id, position, intended_for as "intendedFor", way_in as "wayIn", tenancy_group_id as "tenancyGroup",
+      select id, position, intended_for as "intendedFor", way_in as "wayIn", tenancy_group_id as "tenancyGroup", new_person_id as "personId",
         case when status = 'WAITING' and lapses_at <= now() then 'LAPSED' else status end as status,
         array(select s.service_id from invite_service s where s.invite_id = invite.id order by s.id) as services,
         array(select s.service_id from invite_service s where s.invite_id = invite.id and s.role = 'ADMIN' order by s.id) as "adminServices",

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { startMembership, type RunningMembership } from './support/membership.ts';
 import { testServer } from './support/postgres-server.ts';
-import { newAddress, newSubject, RECIPES, refusal, setUp, WISHLIST, worked, type Scenario } from './support/scenario.ts';
+import { ISSUER, newAddress, newSubject, RECIPES, refusal, setUp, WISHLIST, worked, type Scenario } from './support/scenario.ts';
 
 let membership: RunningMembership;
 let s: Scenario;
@@ -200,6 +200,70 @@ describe('a second service', () => {
     const { code } = await s.makeCode([{ service: s.recipes.id }, { service: s.wishlist.id, role: 'ADMIN' }]);
     worked(await s.useCode({ subject, audience: RECIPES }, code));
     assert.equal(worked(await s.resolve({ subject })).signIn.role, 'MEMBER');
+  });
+});
+
+// @spec(entities.person.rules.own-id)
+// @spec(entities.tenancy-group.rules.own-id)
+describe('an ID that a service already uses', () => {
+  const add = (personId: string, address = newAddress()) =>
+    membership.call('owner', 'addPersonByAddress', {
+      address, personId, services: [{ service: s.wishlist.id, role: 'ADMIN' }], tenancyGroup: s.tenancyGroup.id,
+    });
+
+  it('becomes the ID of the group and of the person who signs in with the address', async () => {
+    const other = await startMembership(testServer());
+    try {
+      const [groupId, personId] = ['01k2p6x0m8f3yq4n7r5v9c1d2e', '01k2p6x0m8f3yq4n7r5v9c1d2f'];
+      const { service } = worked(await other.call('owner', 'addService', { name: 'Wishlist', audience: WISHLIST }));
+      assert.equal(worked(await other.call('owner', 'createTenancyGroup', { name: 'Home', id: groupId })).tenancyGroup.id, groupId);
+      const address = newAddress();
+      const { invite } = worked(await other.call('owner', 'addPersonByAddress', {
+        address, personId, services: [{ service: service.id, role: 'ADMIN' }],
+      }));
+      assert.equal(invite.personId, personId);
+      const signIn = { audience: WISHLIST, issuer: ISSUER, subject: newSubject(), email: address, verifiedEmail: address };
+      const expected = { userId: personId, role: 'ADMIN', defaultTenancyGroupId: groupId, tenancyGroups: [{ tenancyGroupId: groupId, name: 'Home' }] };
+      assert.deepEqual(worked(await other.call('action', 'resolveSignIn', signIn)).signIn, expected);
+      assert.deepEqual(worked(await other.call('action', 'resolveSignIn', signIn)).signIn, expected);
+      assert.equal(worked(await other.call('owner', 'person', { id: personId })).name, address);
+    } finally {
+      await other.close();
+    }
+  });
+
+  it('is refused when it is taken or has the wrong form', async () => {
+    const taken = await membership.call('owner', 'createTenancyGroup', { name: 'Twin', id: s.tenancyGroup.id });
+    assert.equal(refusal(taken), 'TenancyGroupIdTaken');
+    assert.equal((await membership.call('owner', 'createTenancyGroup', { name: 'Twin', id: 'home' })).code, -32602);
+    assert.equal((await add('rook')).code, -32602);
+    const { id } = await s.newPerson();
+    assert.equal(refusal(await add(id)), 'PersonIdTaken');
+    await s.owner('removePerson', { id });
+    assert.equal(refusal(await add(id)), 'PersonIdTaken');
+  });
+
+  it('is promised by one waiting invite at a time, and free again when that one ends unused', async () => {
+    const personId = '01k2p6x0m8f3yq4n7r5v9c1d2g';
+    const answers = await Promise.all(Array.from({ length: 5 }, () => add(personId)));
+    assert.equal(answers.filter((answer) => answer.result !== undefined).length, 1);
+    assert.equal(answers.filter((answer) => refusal(answer) === 'PersonIdTaken').length, 4);
+    const { invite } = answers.find((answer) => answer.result !== undefined)!.result;
+    await s.owner('withdrawInvite', { id: invite.id });
+    const second = worked(await add(personId)).invite;
+    await membership.lapse('invite', second.id);
+    const address = newAddress();
+    worked(await add(personId, address));
+    assert.equal(refusal(await add(personId, address)), 'AddressAlreadyWaiting');
+    assert.equal(worked(await s.resolve({ subject: newSubject(), email: address })).signIn.userId, personId);
+    assert.equal(refusal(await add(personId)), 'PersonIdTaken');
+  });
+
+  it('goes unused when the address turns out to be of someone who can sign in already', async () => {
+    const { id, subject } = await s.newPerson();
+    const address = newAddress();
+    worked(await add('01k2p6x0m8f3yq4n7r5v9c1d2h', address));
+    assert.equal(worked(await s.resolve({ subject, email: address })).signIn.userId, id);
   });
 });
 

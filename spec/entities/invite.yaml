@@ -44,6 +44,12 @@ properties:
     type: entities.tenancy-group
     required: true
     changeable: false
+  person-id:
+    meaning: >
+      the ID that the person it makes gets, when the owner chose
+      one; empty when they get a new one, and always for a code
+    type: short-text
+    changeable: false
   made-by:
     meaning: >
       who made it: the owner directly, or the person in

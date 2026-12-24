@@ -69,6 +69,16 @@ properties:
     set-by: system
     changeable: false
 rules:
+  own-id:
+    rule: >
+      No two people have the same ID, and no two waiting invites are
+      to give the same one. The owner may choose a new person's in
+      their {entities.invite.properties.person-id}, so that it can be
+      the user ID a service already knows them by; it never changes
+      afterwards.
+    scope: records
+    serves:
+      - framework-runtime:requirements.memberships.one-sign-in
   invited-only:
     rule: >
       A sign-in is let into a service only when it is an active

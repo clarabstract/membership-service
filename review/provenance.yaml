@@ -113,7 +113,7 @@ schema.Mutation.changeServiceAudience:
 schema.Mutation.createTenancyGroup:
   origin: own
   added: >-
-    two may have the same name
+    two may have the same name; an ID the owner gives, as the coordinator asked
 schema.Mutation.renameTenancyGroup:
   origin: own
   added: >-
@@ -121,7 +121,7 @@ schema.Mutation.renameTenancyGroup:
 schema.Mutation.addPersonByAddress:
   origin: own
   added: >-
-    refused while an invite for the address waits; a service given twice is bad input
+    refused while an invite for the address waits; a service given twice is bad input; personId, as the coordinator asked, and that it goes unused for a known sign-in
 schema.Mutation.createInviteCode:
   origin: own
   added: >-

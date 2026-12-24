@@ -89,11 +89,12 @@ const changeServiceAudience: Handler<{ id: string; audience: string }> = async (
 };
 
 // @spec(schema.Mutation.createTenancyGroup)
-const createTenancyGroup: Handler<{ name: string }> = async ({ args, tx, caller }) => {
+// @spec(entities.tenancy-group.rules.own-id)
+const createTenancyGroup: Handler<{ name: string; id?: string | null }> = async ({ args, tx, caller }) => {
   const [group] = await tx`
-    insert into tenancy_group (tenant_id, id, name) values (${caller.tenantId}, ${newId()}, ${savedName(args.name)})
-    returning id, name`;
-  return { tenancyGroup: group };
+    insert into tenancy_group (tenant_id, id, name) values (${caller.tenantId}, ${args.id ?? newId()}, ${savedName(args.name)})
+    on conflict (tenant_id, id) do nothing returning id, name`;
+  return group === undefined ? refused('TenancyGroupIdTaken', 'A tenancy group has this ID already.') : { tenancyGroup: group };
 };
 
 // @spec(schema.Mutation.renameTenancyGroup)
@@ -102,18 +103,26 @@ const renameTenancyGroup: Handler<{ id: string; name: string }> = async ({ args,
   return group === undefined ? notFound('tenancy group') : { tenancyGroup: group };
 };
 
+const personIdTaken = () =>
+  refused('PersonIdTaken', 'A person has this ID already, or an invite that still waits is to give it.');
+
 interface InviteArgs {
   services: { service: string; role: Role }[];
   tenancyGroup?: string | null;
 }
 
+/** What lets the person in: a code, or an address with perhaps the ID that the person is to have. */
+type WayIn = { codeHash: Buffer; personId?: undefined } | { codeHash?: undefined; personId: string | null };
+
 /**
- * Makes an invite by address, or by code when it is given a code's hash.
+ * Makes an invite.
  * Only the owner can call what leads here, so the maker is always the owner.
  *
  * @spec(entities.invite.rules.maker-kept)
  */
-async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, intendedFor: string, hash: Buffer | null) {
+async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, intendedFor: string, way: WayIn) {
+  const wayIn = way.codeHash === undefined ? 'ADDRESS' : 'CODE';
+  const personId = way.personId ?? null;
   const ids = args.services.map((opened) => opened.service);
   if (ids.length === 0) throw new BadInputError('`services` has to name at least one service.');
   if (ids.length > MOST_SERVICES) throw new BadInputError(`\`services\` names more than ${MOST_SERVICES} services.`);
@@ -129,18 +138,19 @@ async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, inte
   if (group === undefined) return refused('TenancyGroupNotNamed', 'There is no tenancy group yet. Make one first.');
   if (groups.length > 1) return refused('TenancyGroupNotNamed', 'There are several tenancy groups. Say which one in `tenancyGroup`.');
 
-  // One that has lapsed no longer keeps the address.
-  if (hash === null) {
+  // One that has lapsed no longer keeps its address or its person's ID.
+  if (wayIn === 'ADDRESS') {
     await tx`
       update invite set status = 'LAPSED'
-      where way_in = 'ADDRESS' and intended_for = ${intendedFor} and status = 'WAITING' and lapses_at <= now()`;
+      where way_in = 'ADDRESS' and (intended_for = ${intendedFor} or new_person_id = ${personId})
+        and status = 'WAITING' and lapses_at <= now()`;
   }
   const id = newId();
   for (;;) {
     const [made] = await tx`
-      insert into invite (tenant_id, id, way_in, intended_for, code_hash, tenancy_group_id, made_by)
-      values (${caller.tenantId}, ${id}, ${hash === null ? 'ADDRESS' : 'CODE'}, ${intendedFor}, ${hash}, ${group.id}, 'OWNER')
-      on conflict (tenant_id, intended_for) where way_in = 'ADDRESS' and status = 'WAITING' do nothing
+      insert into invite (tenant_id, id, way_in, intended_for, code_hash, tenancy_group_id, new_person_id, made_by)
+      values (${caller.tenantId}, ${id}, ${wayIn}, ${intendedFor}, ${way.codeHash ?? null}, ${group.id}, ${personId}, 'OWNER')
+      on conflict do nothing
       returning id`;
     if (made !== undefined) break;
     // @spec(entities.invite.identity)
@@ -150,8 +160,13 @@ async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, inte
       const [record] = await findInvites(tx, { id: waiting.id });
       return refused('AddressAlreadyWaiting', 'An invite for this address is still waiting.', { invite: record });
     }
-    // It ended between the two statements, so the address is free again.
+    const [promised] = await tx`select id from invite where new_person_id = ${personId} and status = 'WAITING'`;
+    if (promised !== undefined) return personIdTaken();
+    // It ended between the statements, so the address or the ID is free again.
   }
+  // Looked up only now: an invite that was to give this ID may have been used while the insert waited for it.
+  // @spec(entities.person.rules.own-id)
+  if (personId !== null && (await tx`select id from person where id = ${personId}`).length > 0) return personIdTaken();
   for (const opened of args.services) {
     await tx`
       insert into invite_service (tenant_id, id, invite_id, service_id, role)
@@ -161,16 +176,16 @@ async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, inte
 }
 
 // @spec(schema.Mutation.addPersonByAddress)
-const addPersonByAddress: Handler<InviteArgs & { address: string }> = async (context) => {
+const addPersonByAddress: Handler<InviteArgs & { address: string; personId?: string | null }> = async (context) => {
   const address = comparedAddress(context.args.address);
   if (address === undefined) throw new BadInputError("`address` isn't an email address.");
-  return makeInvite(context, address, null);
+  return makeInvite(context, address, { personId: context.args.personId ?? null });
 };
 
 // @spec(schema.Mutation.createInviteCode)
 const createInviteCode: Handler<InviteArgs & { intendedFor: string }> = async (context) => {
   const code = newCode();
-  const made = await makeInvite(context, savedName(context.args.intendedFor, 'intendedFor'), codeHash(code)!);
+  const made = await makeInvite(context, savedName(context.args.intendedFor, 'intendedFor'), { codeHash: codeHash(code)! });
   return 'errors' in made ? made : { ...made, code };
 };
 

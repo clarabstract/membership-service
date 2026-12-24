@@ -44,6 +44,8 @@ create table invite (
   -- @spec(entities.invite.rules.code-kept-as-hash)
   code_hash bytea check (octet_length(code_hash) = 32),
   tenancy_group_id uuid not null,
+  -- The ID that the person it makes gets, when the owner chose one.
+  new_person_id uuid,
   -- 'OWNER' is the service's owner directly, who is no person here. Only then is made_by_person_id null.
   made_by text not null check (made_by in ('OWNER', 'PERSON')),
   made_by_person_id uuid,
@@ -67,6 +69,8 @@ create table invite (
 -- @spec(entities.invite.identity)
 create unique index invite_same_address on invite (tenant_id, intended_for)
   where way_in = 'ADDRESS' and status = 'WAITING';
+-- @spec(entities.person.rules.own-id)
+create unique index invite_same_new_person on invite (tenant_id, new_person_id) where status = 'WAITING';
 create index invite_made_by_person on invite (tenant_id, made_by_person_id);
 
 -- @spec(entities.invite.definitions.services-opened)

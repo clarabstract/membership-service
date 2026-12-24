@@ -33,5 +33,14 @@ properties:
     sensitivity: personal
     sensitivity-category: name
     untrusted: true
+rules:
+  own-id:
+    rule: >
+      No two tenancy groups have the same ID. The owner may choose a
+      new one's, so that it can be the tenant ID a service already
+      uses; it never changes afterwards.
+    scope: records
+    serves:
+      - framework-runtime:requirements.memberships.owner-manages
 history:
   retention: for as long as the membership service runs

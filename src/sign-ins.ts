@@ -30,6 +30,7 @@ interface TakenInvite {
   id: string;
   intendedFor: string;
   tenancyGroupId: string;
+  newPersonId: string | null;
 }
 
 /** A payload with one declared error. The runner then undoes everything the handler wrote. */
@@ -174,7 +175,7 @@ export async function openService(tx: Tx, tenantId: string, personId: string, se
 async function applyInvite(attempt: Attempt, invite: TakenInvite) {
   const { tx, tenantId } = attempt;
   if (attempt.method === undefined) {
-    const id = newId();
+    const id = invite.newPersonId ?? newId();
     await tx`insert into person (tenant_id, id, name, invite_id) values (${tenantId}, ${id}, ${invite.intendedFor}, ${invite.id})`;
     await addMethod(attempt, id);
     if (!(await claimAddress(attempt))) return inviteNeeded({ ...attempt, method: undefined });
@@ -207,7 +208,7 @@ async function takeAddress({ tx, email, serviceId, method }: Attempt): Promise<T
     where way_in = 'ADDRESS' and intended_for = ${email} and status = 'WAITING' and lapses_at > now()
       and (exists (select from invite_service s where s.invite_id = invite.id and s.service_id = ${serviceId})
         or exists (select from service_access a where a.person_id = ${personId}::uuid and a.service_id = ${serviceId}))
-    returning id, intended_for as "intendedFor", tenancy_group_id as "tenancyGroupId"`;
+    returning id, intended_for as "intendedFor", tenancy_group_id as "tenancyGroupId", new_person_id as "newPersonId"`;
   return taken;
 }
 
@@ -218,7 +219,7 @@ async function takeCode({ tx, serviceId }: Attempt, hash: Buffer): Promise<Taken
     update invite set uses = uses + 1, status = case when uses + 1 = use_limit then 'USED' else status end
     where code_hash = ${hash} and status = 'WAITING' and lapses_at > now()
       and exists (select from invite_service s where s.invite_id = invite.id and s.service_id = ${serviceId})
-    returning id, intended_for as "intendedFor", tenancy_group_id as "tenancyGroupId"`;
+    returning id, intended_for as "intendedFor", tenancy_group_id as "tenancyGroupId", new_person_id as "newPersonId"`;
   return taken;
 }
 

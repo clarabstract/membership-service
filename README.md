@@ -34,6 +34,11 @@ At `<address>/admin`, signed in as the owner:
 
 While there is one tenancy group, neither needs it named.
 
+For a service that already keeps things under a tenant ID and a user ID of its
+own, give those: `createTenancyGroup` takes the group's as `id`, and
+`addPersonByAddress` takes the person's as `personId`. Do it before that person
+first signs in, because neither ID can change afterwards.
+
 | To | Use |
 | --- | --- |
 | Let somebody use one more service | `allowService`, or another invite |
