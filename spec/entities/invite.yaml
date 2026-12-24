@@ -3,15 +3,21 @@ entity: invite
 description: >
   One way in for one person: a code they type, or a Google address
   they sign in with. It says which services it opens and which
-  tenancy group the person joins. An invite is ended, never deleted.
+  tenancy group the person joins. Only the owner makes one. An
+  invite is ended, never deleted.
 synonyms: [invite code, awaited address]
 identity:
   same-when: >
     Two waiting invites by address are the same when the address is
     the same once white space at either end is taken off and capitals
     are ignored: "Ann@Example.org " and "ann@example.org". An invite
-    that no longer waits doesn't count. Every invite by code is one
-    of its own.
+    that no longer waits doesn't count.
+
+    Two waiting invites by code are the same when
+    {properties.intended-for}, {properties.tenancy-group} and
+    {definitions.services-opened} are the same: a new one takes the
+    place of the last, which is withdrawn. So two people who go by
+    the same name need a different {properties.intended-for} each.
   referred-to-as: >
     By who it is for: "the code for Rook from work".
 label: "{properties.intended-for}"
@@ -50,21 +56,6 @@ properties:
       one; empty when they get a new one, and always for a code
     type: short-text
     changeable: false
-  made-by:
-    meaning: >
-      who made it: the owner directly, or the person in
-      {properties.made-by-person}. Today only the owner makes any.
-    type: one-of
-    values: [owner, person]
-    required: true
-    set-by: system
-    changeable: false
-  made-by-person:
-    meaning: >
-      empty exactly when {properties.made-by} is the owner
-    type: entities.person
-    set-by: system
-    changeable: false
   made-at:
     type: date-time
     required: true
@@ -76,6 +67,16 @@ properties:
     required: true
     set-by: system
     changeable: false
+  used-by:
+    meaning: >
+      the person it let in, one it made or one who was here already;
+      empty until it is used
+    type: entities.person
+    set-by: system
+  used-at:
+    meaning: empty until it is used
+    type: date-time
+    set-by: system
   status:
     type: lifecycles.status
 lifecycles:
@@ -127,11 +128,12 @@ rules:
       turned back into the code.
     serves:
       - framework-runtime:requirements.memberships.owner-manages
-  maker-kept:
+  kept:
     rule: >
-      Nothing about an invite but its {properties.status} ever
-      changes, and it is never deleted, so who made it and what it
-      opened can always be read.
+      Nothing about an invite changes but its {properties.status},
+      {properties.used-by} and {properties.used-at}, together and
+      only while it waits, and it is never deleted. So what it
+      opened, and whom it let in, can always be read.
     serves:
       - framework-runtime:requirements.memberships.invited-by
 definitions:

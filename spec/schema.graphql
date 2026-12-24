@@ -42,18 +42,6 @@ enum ServiceAccessRole
   MEMBER
 }
 
-enum PersonInvitedBy
-  @spec(path: "entities.person.properties.invited-by") {
-  OWNER
-  PERSON
-}
-
-enum InviteMadeBy
-  @spec(path: "entities.invite.properties.made-by") {
-  OWNER
-  PERSON
-}
-
 enum InviteWayIn
   @spec(path: "entities.invite.properties.way-in") {
   ADDRESS
@@ -80,6 +68,7 @@ enum SignInMethodStatus
   @spec(path: "entities.sign-in-method.lifecycles.status") {
   ACTIVE
   ENDED
+  RELEASED
 }
 
 type Service @spec(path: "entities.service") {
@@ -97,7 +86,6 @@ type Person @spec(path: "entities.person") {
   id: ID!
   name: String!
   defaultTenancyGroup: TenancyGroup
-  invitedBy: PersonInvitedBy!
   invitedByPerson: Person
   invite: Invite!
   joinedAt: DateTime!
@@ -109,7 +97,7 @@ type SignInMethod @spec(path: "entities.sign-in-method") {
   id: ID!
   person: Person!
   provider: String
-  verifiedAddress: String
+  verifiedAddress: String!
   addedAt: DateTime!
   status: SignInMethodStatus!
   issuer: String!
@@ -140,10 +128,10 @@ type Invite @spec(path: "entities.invite") {
     @spec(path: "entities.invite.definitions.services-as-admin")
   tenancyGroup: TenancyGroup!
   personId: ID
-  madeBy: InviteMadeBy!
-  madeByPerson: Person
   madeAt: DateTime!
   lapsesAt: DateTime!
+  usedBy: Person
+  usedAt: DateTime
 }
 
 type AccountCode @spec(path: "entities.account-code") {
@@ -294,12 +282,12 @@ type Query {
   `after` that isn't in the form of a `next`.
 
   With `invitedByPerson`, only those whom that person invited, one
-  level down. With `invitedByOwner` true, only those the owner
-  invited directly. Both together is bad input.
+  level down. Only the owner can invite anyone yet, so today that is
+  nobody.
   """
   people(
     invitedByPerson: ID
-    invitedByOwner: Boolean
+      @spec(path: "entities.person")
     first: Int
     after: Cursor
   ): PersonPage!
@@ -327,16 +315,17 @@ type Query {
     )
 
   """
-  Lists ways of signing in, ended ones included, in the order they
-  were made, a page at a time. A page holds at most 100, or at most
-  `first` if that is fewer. To get them all, pass each page's `next`
-  as `after` until `next` is null. A `first` below 1 is bad input,
-  and so is an `after` that isn't in the form of a `next`.
+  Lists ways of signing in, ended and released ones included, in the
+  order they were made, a page at a time. A page holds at most 100,
+  or at most `first` if that is fewer. To get them all, pass each
+  page's `next` as `after` until `next` is null. A `first` below 1 is
+  bad input, and so is an `after` that isn't in the form of a `next`.
 
   With `person`, only that person's.
   """
   signInMethods(
     person: ID
+      @spec(path: "entities.person")
     first: Int
     after: Cursor
   ): SignInMethodPage!
@@ -371,7 +360,9 @@ type Query {
   """
   memberships(
     person: ID
+      @spec(path: "entities.person")
     tenancyGroup: ID
+      @spec(path: "entities.tenancy-group")
     first: Int
     after: Cursor
   ): MembershipPage!
@@ -406,7 +397,9 @@ type Query {
   """
   serviceAccesses(
     person: ID
+      @spec(path: "entities.person")
     service: ID
+      @spec(path: "entities.service")
     first: Int
     after: Cursor
   ): ServiceAccessPage!
@@ -486,6 +479,7 @@ type Query {
   """
   accountCodes(
     person: ID
+      @spec(path: "entities.person")
     status: AccountCodeStatus
     first: Int
     after: Cursor
@@ -517,6 +511,26 @@ type Mutation {
       ]
       enforces: [
         "entities.service.identity"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  Gives a service another name. A name that breaks its format is bad
+  input.
+  """
+  renameService(
+    id: ID!
+    name: String!
+      @spec(path: "entities.service.properties.name")
+  ): RenameServicePayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      changes: [
+        "entities.service.properties.name"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -599,9 +613,12 @@ type Mutation {
   Google account that has it, within 30 days, to a service this
   opens. It sends no email. If that Google account is somebody's way
   to sign in already, that person gets what this opens. It never
-  becomes another way to sign in to an account that exists. Refused
-  when an invite for the same address still waits: withdraw that one
-  first.
+  becomes another way to sign in to an account that exists.
+
+  Refused when an invite for the same address still waits: withdraw
+  that one first. Refused too when the address is some person's, a
+  removed one's included, and says whose: let them in with
+  `addMember` and `allowService`.
 
   `personId` is for someone whose things a service already keeps: the
   user ID they have there. The person this makes gets it. Refused
@@ -619,6 +636,7 @@ type Mutation {
     address: String!
     services: [ServiceWithRole!]!
     tenancyGroup: ID
+      @spec(path: "entities.tenancy-group")
     personId: ID
   ): AddPersonByAddressPayload!
     @effect(kind: WRITE)
@@ -631,6 +649,7 @@ type Mutation {
         "entities.invite.identity"
         "entities.invite.rules.group-known"
         "entities.person.rules.own-id"
+        "entities.person.rules.own-addresses"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -645,9 +664,12 @@ type Mutation {
   words, such as "Rook from work". The answer's `code` is the only
   time the code is shown: copy it before leaving the page.
 
-  Sending this twice makes two codes. It takes no idempotency key,
-  because the code would be kept with the key. If an answer is lost,
-  its code is on the list, seen by nobody: withdraw it.
+  A code that still waits, made out to the same `intendedFor` for the
+  same services and tenancy group, is withdrawn, whatever the roles.
+  So sending this twice leaves only the last code working, and two
+  people who go by the same name need a different `intendedFor` each.
+  It takes no idempotency key, because the code would be kept with
+  the key.
 
   `services` are the ones it opens, at least one and none twice, each
   with the person's role there. The person joins `tenancyGroup`.
@@ -659,6 +681,7 @@ type Mutation {
     intendedFor: String!
     services: [ServiceWithRole!]!
     tenancyGroup: ID
+      @spec(path: "entities.tenancy-group")
   ): CreateInviteCodePayload!
     @effect(kind: WRITE, idempotent: true)
     @allow(roles: [OWNER])
@@ -667,6 +690,7 @@ type Mutation {
         "entities.invite"
       ]
       enforces: [
+        "entities.invite.identity"
         "entities.invite.rules.code-kept-as-hash"
         "entities.invite.rules.group-known"
       ]
@@ -698,7 +722,9 @@ type Mutation {
   Makes a code that adds one more way to sign in to a person's
   account, once and within one day. Give it to that person only:
   whoever types it at their first sign-in gets into this account from
-  then on. The answer's `code` is the only time the code is shown.
+  then on. It adds a way to sign in and nothing else, so someone in
+  no tenancy group needs `addMember` first. The answer's `code` is
+  the only time the code is shown.
 
   A code for the same person that still waits is withdrawn, so
   sending this twice leaves only the last code working. It takes no
@@ -706,6 +732,7 @@ type Mutation {
   """
   createAccountCode(
     person: ID!
+      @spec(path: "entities.person")
   ): CreateAccountCodePayload!
     @effect(kind: WRITE, idempotent: true)
     @allow(roles: [OWNER])
@@ -745,7 +772,8 @@ type Mutation {
   Takes a way to sign in off its account: from the next sign-in or
   renewal it gets nobody in. Refused for the person's last one. It
   stays on the list, ended, and only an account code for the same
-  person can put it back.
+  person can put it back. Until it is released, it is still that
+  person's. Refused for one that was released.
   """
   endSignInMethod(id: ID!): EndSignInMethodPayload!
     @effect(kind: DESTRUCTIVE, idempotent: true)
@@ -753,6 +781,36 @@ type Mutation {
     @spec(
       performs: [
         "entities.sign-in-method.lifecycles.status.transitions.end"
+      ]
+      enforces: [
+        "entities.person.rules.keeps-a-way-in"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  Lets go of a way to sign in, for one that isn't this person's, such
+  as when somebody else typed their account code. It gets nobody in
+  as this person any more and can't be put back. Whoever signs in
+  with it next belongs to nobody, and can be invited as themselves.
+  The addresses it brought are let go too, but for those that another
+  way to sign in of this person brings. It stays on the list,
+  released.
+
+  Refused for the last active one of a person who is in a tenancy
+  group: take them out of it first, or add another. One of a removed
+  person can be released, and they can then come back as a new
+  person, if invited.
+  """
+  releaseSignInMethod(id: ID!): ReleaseSignInMethodPayload!
+    @effect(kind: DESTRUCTIVE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      performs: [
+        "entities.sign-in-method.lifecycles.status.transitions.release"
       ]
       enforces: [
         "entities.person.rules.keeps-a-way-in"
@@ -785,11 +843,45 @@ type Mutation {
     )
 
   """
+  Puts a person who is here already in one more tenancy group, a
+  removed one too. It becomes their default if they are in no other.
+  When they are in it already, nothing changes. It opens no service:
+  that is `allowService`.
+  """
+  addMember(
+    person: ID!
+      @spec(path: "entities.person")
+    tenancyGroup: ID!
+      @spec(path: "entities.tenancy-group")
+  ): AddMemberPayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      creates: [
+        "entities.membership"
+      ]
+      changes: [
+        "entities.person.properties.default-tenancy-group"
+      ]
+      enforces: [
+        "entities.membership.identity"
+        "entities.person.rules.default-is-own"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
+      ]
+    )
+
+  """
   Takes a person out of a tenancy group. If it was their default, the
   one they joined first among the rest becomes it. Out of their last
-  one, they can't use any service until a new invite lets them in.
+  one, they can't use any service until they are in one again.
   """
-  removeMember(id: ID!): RemoveMemberPayload!
+  removeMember(
+    id: ID!
+      @spec(path: "entities.membership")
+  ): RemoveMemberPayload!
     @effect(kind: DESTRUCTIVE)
     @allow(roles: [OWNER])
     @spec(
@@ -812,7 +904,9 @@ type Mutation {
   """
   allowService(
     person: ID!
+      @spec(path: "entities.person")
     service: ID!
+      @spec(path: "entities.service")
     role: ServiceAccessRole! = MEMBER
   ): AllowServicePayload!
     @effect(kind: WRITE, idempotent: true)
@@ -871,10 +965,18 @@ type Mutation {
   """
   Takes a person out of every tenancy group and every service at
   once. The person stays on the list, with who invited them, and so
-  do the people they invited. Let in again later, they are this same
-  person. An invite that still waits isn't ended by this.
+  do the people they invited. Their ways to sign in and their
+  addresses stay theirs, so let in again later, they are this same
+  person.
+
+  Invites that wait for one of their addresses and account codes that
+  wait for them are withdrawn, for every service. A waiting invite
+  code isn't tied to a person: withdraw one they may have yourself.
   """
-  removePerson(id: ID!): RemovePersonPayload!
+  removePerson(
+    id: ID!
+      @spec(path: "entities.person")
+  ): RemovePersonPayload!
     @effect(kind: DESTRUCTIVE, idempotent: true)
     @allow(roles: [OWNER])
     @spec(
@@ -884,6 +986,9 @@ type Mutation {
       ]
       changes: [
         "entities.person.properties.default-tenancy-group"
+      ]
+      enforces: [
+        "entities.person.rules.removal-ends-waiting"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -903,6 +1008,10 @@ type Mutation {
   use one of them already keeps their role there. If that doesn't
   open the service signed in to, nothing changes and the invite still
   waits.
+
+  A sign-in that belongs to nobody and comes without `verifiedEmail`
+  gets `VerifiedAddressNeeded`, before anything else is looked at.
+  One that belongs to a person needs none.
 
   A sign-in that belongs to nobody but has an address that is some
   person's never becomes a new person: it gets `InviteNeeded`. So
@@ -943,6 +1052,7 @@ type Mutation {
         "entities.invite.lifecycles.status.transitions.accept-address"
       ]
       enforces: [
+        "entities.person.rules.vouched-address"
         "entities.sign-in-method.identity"
         "entities.person.rules.invited-only"
         "entities.person.rules.invitation-kept"
@@ -964,17 +1074,25 @@ type Mutation {
   For the membership Action only.
 
   It first does all that `resolveSignIn` does. If that lets the
-  sign-in in, that is the answer and the code is left unused.
-  Otherwise an invite code is used as an invite by address would be,
-  and an account code makes the sign-in one more way to sign in to
-  its person's account.
+  sign-in in, that is the answer and the code is left unused. If that
+  is `VerifiedAddressNeeded`, that is the answer too, whatever the
+  code. Otherwise an invite code is used as an invite by address
+  would be, and an account code makes the sign-in one more way to
+  sign in to its person's account.
 
   - An account code works only for a sign-in that belongs to nobody
     or was taken off that same account, and only when `verifiedEmail`
     isn't another person's.
   - An invite code never works for a sign-in that was taken off an
     account. With one that is good, a sign-in that belongs to nobody
-    but has an address that is some person's gets `InviteNeeded`.
+    but has an address that is some person's gets `InviteNeeded`. A
+    bad code gets `CodeRefused`, so this tells that the code is good.
+    That is the one accepted exception to never saying so: whoever
+    holds the code already has it, and has to be told of the account
+    they have.
+  - An account code adds the sign-in to the account first, and the
+    person's access is looked at after that. If they may not use the
+    service signed in to, it is `CodeRefused` and nothing is added.
 
   Whenever the sign-in isn't let in, the code still waits. Of two
   sign-ins using one code at the same moment, one gets in. In `code`,
@@ -1019,6 +1137,7 @@ type Mutation {
         "entities.sign-in-method.lifecycles.status.transitions.put-back"
       ]
       enforces: [
+        "entities.person.rules.vouched-address"
         "entities.sign-in-method.identity"
         "entities.person.rules.invited-only"
         "entities.person.rules.invitation-kept"
@@ -1037,7 +1156,7 @@ type Mutation {
 }
 
 input ServiceWithRole {
-  service: ID!
+  service: ID! @spec(path: "entities.service")
   role: ServiceAccessRole! = MEMBER
 }
 
@@ -1047,6 +1166,13 @@ type AddServicePayload {
 }
 
 union AddServiceError = AudienceTaken
+
+type RenameServicePayload {
+  service: Service
+  errors: [RenameServiceError!]!
+}
+
+union RenameServiceError = NotFound
 
 type ChangeServiceAudiencePayload {
   service: Service
@@ -1078,6 +1204,7 @@ union AddPersonByAddressError =
   | NotFound
   | TenancyGroupNotNamed
   | AddressAlreadyWaiting
+  | AddressTaken
   | PersonIdTaken
 
 type CreateInviteCodePayload {
@@ -1119,7 +1246,17 @@ type EndSignInMethodPayload {
   errors: [EndSignInMethodError!]!
 }
 
-union EndSignInMethodError = NotFound | LastSignInMethod
+union EndSignInMethodError =
+  | NotFound
+  | SignInMethodReleased
+  | LastSignInMethod
+
+type ReleaseSignInMethodPayload {
+  signInMethod: SignInMethod
+  errors: [ReleaseSignInMethodError!]!
+}
+
+union ReleaseSignInMethodError = NotFound | LastSignInMethod
 
 type RenamePersonPayload {
   person: Person
@@ -1127,6 +1264,13 @@ type RenamePersonPayload {
 }
 
 union RenamePersonError = NotFound
+
+type AddMemberPayload {
+  membership: Membership
+  errors: [AddMemberError!]!
+}
+
+union AddMemberError = NotFound
 
 type RemoveMemberPayload {
   id: ID
@@ -1168,14 +1312,17 @@ type ResolveSignInPayload {
   errors: [ResolveSignInError!]!
 }
 
-union ResolveSignInError = InviteNeeded
+union ResolveSignInError = VerifiedAddressNeeded | InviteNeeded
 
 type UseSignInCodePayload {
   signIn: SignIn
   errors: [UseSignInCodeError!]!
 }
 
-union UseSignInCodeError = InviteNeeded | CodeRefused
+union UseSignInCodeError =
+  | VerifiedAddressNeeded
+  | InviteNeeded
+  | CodeRefused
 
 """
 A service has this audience already: `service`.
@@ -1199,6 +1346,19 @@ type AddressAlreadyWaiting implements Error
   ) {
   message: String!
   invite: Invite!
+}
+
+"""
+The address is this person's already: `person`. They may have been
+removed.
+"""
+type AddressTaken implements Error
+  @spec(
+    path:
+      "entities.person.rules.own-addresses"
+  ) {
+  message: String!
+  person: Person!
 }
 
 """
@@ -1261,12 +1421,38 @@ type AccountCodeNotWaiting implements Error
 }
 
 """
-It is the person's last way to sign in.
+The way to sign in was released: `signInMethod`. It is nobody's any
+more.
+"""
+type SignInMethodReleased implements Error
+  @spec(
+    path:
+      "entities.sign-in-method.lifecycles.status.transitions.end"
+  ) {
+  message: String!
+  signInMethod: SignInMethod!
+}
+
+"""
+It is the person's last active way to sign in.
 """
 type LastSignInMethod implements Error
   @spec(
     path:
       "entities.person.rules.keeps-a-way-in"
+  ) {
+  message: String!
+}
+
+"""
+This sign-in belongs to nobody yet, and no provider vouches for an
+address of it. Whether it has an invite wasn't looked at. The
+person has to verify their address and sign in again.
+"""
+type VerifiedAddressNeeded implements Error
+  @spec(
+    path:
+      "entities.person.rules.vouched-address"
   ) {
   message: String!
 }
@@ -1291,7 +1477,8 @@ type InviteNeeded implements Error
 
 """
 The code is unknown, used, lapsed, withdrawn, for another service
-or not for this sign-in. It never says which.
+or not for this sign-in, or the account it is for may not use this
+service. It never says which.
 """
 type CodeRefused implements Error
   @spec(

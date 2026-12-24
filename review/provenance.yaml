@@ -25,7 +25,7 @@ entities.membership:
 entities.service:
   origin: own
   added: >-
-    an audience is unique, and up to 500 characters without white space
+    an audience is unique, the name can change, and up to 500 characters without white space
 entities.service-access:
   origin: own
   added: >-
@@ -33,7 +33,7 @@ entities.service-access:
 entities.invite:
   origin: own
   added: >-
-    codes and awaited addresses are one entity; one waiting invite per address; a code says who it is for
+    codes and awaited addresses are one entity; one waiting invite per address; a code says who it is for, and a new one for the same takes its place; who used it and when
 entities.account-code:
   origin: own
   added: >-
@@ -61,7 +61,7 @@ schema.Query.person:
 schema.Query.people:
   origin: own
   added: >-
-    the filters by inviter
+    the filter by inviter, which finds nobody until people can invite
 schema.Query.signInMethod:
   origin: own
   added: >-
@@ -106,6 +106,10 @@ schema.Mutation.addService:
   origin: own
   added: >-
     the whole operation: the plan lists services but does not say how one gets there
+schema.Mutation.renameService:
+  origin: own
+  added: >-
+    the whole operation, after review
 schema.Mutation.changeServiceAudience:
   origin: own
   added: >-
@@ -121,11 +125,11 @@ schema.Mutation.renameTenancyGroup:
 schema.Mutation.addPersonByAddress:
   origin: own
   added: >-
-    refused while an invite for the address waits; a service given twice is bad input; personId, as the coordinator asked, and that it goes unused for a known sign-in
+    refused while an invite for the address waits; a service given twice is bad input; personId, as the coordinator asked, and that it goes unused for a known sign-in; refused for an address that is some person's, naming them
 schema.Mutation.createInviteCode:
   origin: own
   added: >-
-    declared idempotent although a repeat makes another code, so that no key table row ever holds the code
+    a repeat replaces the waiting code, so that it can be idempotent and no key table row ever holds the code
 schema.Mutation.withdrawInvite:
   origin: own
   added: >-
@@ -142,6 +146,10 @@ schema.Mutation.endSignInMethod:
   origin: own
   added: >-
     ending an ended one again changes nothing
+schema.Mutation.releaseSignInMethod:
+  origin: own
+  added: >-
+    the whole operation, after review; the plan says addresses stay with a removed account, and here the owner can end that
 schema.Mutation.renamePerson:
   origin: own
   added: >-
@@ -150,6 +158,10 @@ schema.Mutation.changeServiceRole:
   origin: own
   added: >-
     a service may be left with no admin
+schema.Mutation.addMember:
+  origin: own
+  added: >-
+    the whole operation, after review
 schema.Mutation.removeMember:
   origin: own
   added: >-
@@ -165,12 +177,12 @@ schema.Mutation.removeServiceAccess:
 schema.Mutation.removePerson:
   origin: own
   added: >-
-    a waiting invite is not ended by it
+    it withdraws what waits for the person; invite codes are not tied to one
 schema.Mutation.resolveSignIn:
   origin: own
   added: >-
-    a malformed address counts as none; the 500 character limits; an address given as email alone also blocks a new person
+    a malformed address counts as none; the 500 character limits; an address given as email alone also blocks a new person; VerifiedAddressNeeded as an error of its own
 schema.Mutation.useSignInCode:
   origin: own
   added: >-
-    when InviteNeeded and when CodeRefused is given; which look-alike characters are read
+    when InviteNeeded and when CodeRefused is given, and that this tells a good code in one case; which look-alike characters are read

@@ -46,19 +46,10 @@ properties:
     required: true
     set-by: system
     changeable: false
-  invited-by:
-    meaning: >
-      who made that invite: the owner directly, or the person in
-      {properties.invited-by-person}
-    type: one-of
-    values: [owner, person]
-    required: true
-    set-by: system
-    changeable: false
   invited-by-person:
     meaning: >
-      the person who invited them; empty exactly when
-      {properties.invited-by} is the owner
+      the person who invited them; empty when the owner did so
+      directly, as with everyone for now
     type: entities.person
     set-by: system
     changeable: false
@@ -100,8 +91,9 @@ rules:
       - framework-runtime:requirements.memberships.owner-manages
   keeps-a-way-in:
     rule: >
-      A person always has at least one active
-      {entities.sign-in-method}.
+      The last active {entities.sign-in-method} of a person is never
+      taken off. Only when the person is in no tenancy group may the
+      owner release it.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in
@@ -110,15 +102,34 @@ rules:
       No two people have the same address among their
       {definitions.addresses}, even when both sign in at the same
       moment. An address stays its person's when their sign-in brings
-      another one later, and when they are removed.
+      another one later, and when they are removed. Only the owner
+      ends that, by releasing the ways to sign in that bring it. No
+      invite is made for an address that is some person's.
     scope: records
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in
+  vouched-address:
+    rule: >
+      A sign-in that belongs to nobody becomes a person, or joins one,
+      only when a provider vouches for an address of it. One that
+      belongs to a person already gets in without.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+  removal-ends-waiting:
+    rule: >
+      Removing a person withdraws, at the same moment, every
+      {entities.invite} that waits for one of their
+      {definitions.addresses} and every {entities.account-code} that
+      waits for them.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
   invitation-kept:
     rule: >
-      {properties.invite}, {properties.invited-by},
-      {properties.invited-by-person} and {properties.joined-at} are
-      written together with the person, and never change or go away
+      {properties.invite}, {properties.invited-by-person} and
+      {properties.joined-at} are written together with the person,
+      and never change or go away
       afterwards, whatever happens to the invite, the person or the
       one who invited them.
     serves:

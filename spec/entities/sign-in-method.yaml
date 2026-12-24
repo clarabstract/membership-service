@@ -2,14 +2,15 @@ format: https://github.com/clarabstract/spec-component/blob/v0.5/references/enti
 entity: sign-in-method
 description: >
   One way a person signs in, such as with their Google account or
-  with an email address and a password. It is taken off by ending it,
-  and never deleted.
+  with an email address and a password. It is taken off by ending
+  it, let go for somebody else by releasing it, and never deleted.
 identity:
   same-when: >
     Two are the same when both {properties.issuer} and
     {properties.subject} are the same, character for character, even
-    at the same moment and also when one has ended. So a sign-in
-    belongs to one person at most, for good.
+    at the same moment and also when one has ended. One that was
+    released doesn't count. So a sign-in belongs to one person at
+    most, until the owner releases it.
   referred-to-as: >
     By the issuer's ID for it: "google-oauth2|1059".
   serves:
@@ -38,6 +39,7 @@ properties:
       the last address the provider vouched for, in lower case; only
       information, which lets nobody in
     type: short-text
+    required: true
     set-by: system
     sensitivity: personal
     sensitivity-category: contact
@@ -67,13 +69,22 @@ lifecycles:
     states:
       active: signing in this way is signing in as the person
       ended: >
-        taken off the account; it gets nobody in, and never becomes
-        another person's
+        taken off the account; it gets nobody in, and is still held
+        for this person
+      released: >
+        let go; it is nobody's, and whoever signs in with it may
+        become another person
     transitions:
       end:
         from: [states.active, states.ended]
         to: states.ended
         serves:
+          - framework-runtime:requirements.memberships.several-ways-to-sign-in
+      release:
+        from: [states.active, states.ended, states.released]
+        to: states.released
+        serves:
+          - framework-runtime:requirements.memberships.owner-manages
           - framework-runtime:requirements.memberships.several-ways-to-sign-in
       put-back:
         from: states.ended
