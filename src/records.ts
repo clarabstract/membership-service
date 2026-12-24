@@ -27,21 +27,24 @@ export async function findServices(tx: Tx, { id = null, after = '0', limit = 1 }
 /** @spec(entities.person.definitions.addresses) */
 export async function findPeople(
   tx: Tx,
-  { id = null, invitedByPerson = null, invitedByOwner = null, after = '0', limit = 1 }: Filter<{ invitedByPerson: string; invitedByOwner: boolean }>,
+  { id = null, invitedByPerson = null, after = '0', limit = 1 }: Filter<{ invitedByPerson: string }>,
 ) {
   return tx<Row[]>`
-    select p.id, p.position, p.name, p.default_tenancy_group_id as "defaultTenancyGroup", i.made_by as "invitedBy",
-      i.made_by_person_id as "invitedByPerson", i.id as invite, p.created_at as "joinedAt",
+    select p.id, p.position, p.name, p.default_tenancy_group_id as "defaultTenancyGroup",
+      p.invited_by_person_id as "invitedByPerson", p.invite_id as invite, p.created_at as "joinedAt",
       array(select a.address from person_address a where a.person_id = p.id order by a.id) as addresses
-    from person p join invite i on i.id = p.invite_id
+    from person p
     where (${id}::uuid is null or p.id = ${id})
-      and (${invitedByPerson}::uuid is null or i.made_by_person_id = ${invitedByPerson})
-      and (${invitedByOwner}::boolean is not true or i.made_by = 'OWNER')
+      and (${invitedByPerson}::uuid is null or p.invited_by_person_id = ${invitedByPerson})
       and p.position > ${after}
     order by p.position limit ${limit}`;
 }
 
-/** The provider is what comes before the first `|` of a subject. One without a `|` might be anything, so none is shown for it. */
+/**
+ * The provider is what comes before the first `|` of a subject. One without a `|` might be anything, so none is shown for it.
+ *
+ * @spec(entities.sign-in-method.properties.provider)
+ */
 export const providerOf = (subject: string): string | null => /^([^|]+)\|/.exec(subject)?.[1] ?? null;
 
 export async function findMethods(tx: Tx, { id = null, person = null, after = '0', limit = 1 }: Filter<{ person: string }>) {
@@ -78,6 +81,7 @@ export async function findAccesses(
 /**
  * @spec(entities.invite.definitions.services-opened)
  * @spec(entities.invite.definitions.services-as-admin)
+ * @spec(entities.invite.lifecycles.status.transitions.lapse)
  */
 export async function findInvites(tx: Tx, { id = null, status = null, after = '0', limit = 1 }: Filter<{ status: string }>) {
   return tx<Row[]>`
@@ -86,13 +90,15 @@ export async function findInvites(tx: Tx, { id = null, status = null, after = '0
         case when status = 'WAITING' and lapses_at <= now() then 'LAPSED' else status end as status,
         array(select s.service_id from invite_service s where s.invite_id = invite.id order by s.id) as services,
         array(select s.service_id from invite_service s where s.invite_id = invite.id and s.role = 'ADMIN' order by s.id) as "adminServices",
-        made_by as "madeBy", made_by_person_id as "madeByPerson", created_at as "madeAt", lapses_at as "lapsesAt"
+        created_at as "madeAt", lapses_at as "lapsesAt",
+        used_by_person_id as "usedBy", used_at as "usedAt"
       from invite
     ) i
     where (${id}::uuid is null or id = ${id}) and (${status}::text is null or status = ${status}) and position > ${after}
     order by position limit ${limit}`;
 }
 
+/** @spec(entities.account-code.lifecycles.status.transitions.lapse) */
 export async function findAccountCodes(
   tx: Tx,
   { id = null, person = null, status = null, after = '0', limit = 1 }: Filter<{ person: string; status: string }>,

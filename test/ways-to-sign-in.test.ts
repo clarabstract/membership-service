@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { startMembership, type Answer, type RunningMembership } from './support/membership.ts';
 import { testServer } from './support/postgres-server.ts';
-import { newAddress, newSubject, RECIPES, refusal, setUp, worked, type Scenario } from './support/scenario.ts';
+import { newAddress, newSubject, RECIPES, refusal, setUp, WISHLIST, worked, type Scenario } from './support/scenario.ts';
 
 let membership: RunningMembership;
 let s: Scenario;
@@ -104,23 +104,136 @@ describe('taking a way to sign in off', () => {
   });
 });
 
+// @spec(entities.sign-in-method.lifecycles.status.transitions.release)
+describe('letting go of a way to sign in', () => {
+  it("lets someone who typed another person's account code be invited as themselves", async () => {
+    const [annsAddress, carlsAddress] = [newAddress(), newAddress()];
+    const ann = await s.newPerson({ verifiedEmail: annsAddress });
+    const carl = { subject: newSubject(), email: carlsAddress, verifiedEmail: carlsAddress };
+    assert.equal(worked(await s.useCode(carl, (await s.makeAccountCode(ann.id)).code)).signIn.userId, ann.id);
+    const [annsOwn, carls] = await s.methodsOf(ann.id);
+
+    await s.owner('endSignInMethod', { id: carls.id });
+    assert.equal(refusal(await s.useCode(carl, (await s.makeCode()).code)), 'CodeRefused');
+    assert.deepEqual((await s.owner('person', { id: ann.id })).addresses, [annsAddress, carlsAddress]);
+
+    assert.equal((await s.owner('releaseSignInMethod', { id: carls.id })).signInMethod.status, 'RELEASED');
+    assert.equal((await s.owner('releaseSignInMethod', { id: carls.id })).signInMethod.status, 'RELEASED');
+    assert.deepEqual((await s.owner('person', { id: ann.id })).addresses, [annsAddress]);
+    assert.equal(provider(await s.resolve(carl)), null);
+    await s.awaitAddress(carlsAddress);
+    const { signIn } = worked(await s.resolve(carl));
+    assert.notEqual(signIn.userId, ann.id);
+    assert.deepEqual((await s.owner('person', { id: signIn.userId })).addresses, [carlsAddress]);
+
+    // Ann's account is as it was, and the released one is on her list for good.
+    assert.equal(worked(await s.resolve({ subject: ann.subject, verifiedEmail: annsAddress })).signIn.userId, ann.id);
+    assert.deepEqual((await s.methodsOf(ann.id)).map((method) => [method.id, method.status]), [[annsOwn.id, 'ACTIVE'], [carls.id, 'RELEASED']]);
+    assert.equal(refusal(await membership.call('owner', 'endSignInMethod', { id: carls.id })), 'SignInMethodReleased');
+  });
+
+  it('works on one that was not ended, but not on the last active one of someone in a group', async () => {
+    const { id } = await s.newPerson();
+    const [only] = await s.methodsOf(id);
+    assert.equal(refusal(await membership.call('owner', 'releaseSignInMethod', { id: only.id })), 'LastSignInMethod');
+    worked(await s.useCode({ subject: newSubject() }, (await s.makeAccountCode(id)).code));
+    await s.owner('releaseSignInMethod', { id: only.id });
+    assert.equal(provider(await s.resolve({ subject: only.subject })), null);
+  });
+
+  it('keeps an address that another way to sign in of the person brings too', async () => {
+    const address = newAddress();
+    const { id } = await s.newPerson({ verifiedEmail: address });
+    worked(await s.useCode({ subject: newSubject('auth0'), verifiedEmail: address }, (await s.makeAccountCode(id)).code));
+    for (const method of await s.methodsOf(id)) {
+      assert.deepEqual((await s.owner('person', { id })).addresses, [address]);
+      // The second is the last one, which can go only once the person is in no group.
+      if (method.provider === 'auth0') await s.owner('removePerson', { id });
+      await s.owner('releaseSignInMethod', { id: method.id });
+    }
+    assert.deepEqual((await s.owner('person', { id })).addresses, []);
+  });
+
+  it('is what it takes for a removed person to come back as a new one', async () => {
+    const { id, subject } = await s.newPerson();
+    await s.owner('removePerson', { id });
+    const { code } = await s.makeCode();
+    const [method] = await s.methodsOf(id);
+    await s.owner('releaseSignInMethod', { id: method.id });
+    assert.notEqual(worked(await s.useCode({ subject }, code)).signIn.userId, id);
+  });
+});
+
+// @spec(schema.Mutation.addMember)
+describe('someone in no group who lost their way to sign in', () => {
+  it('is put back by the owner, and gets in with an account code', async () => {
+    const { id, subject } = await s.newPerson();
+    const [{ id: membershipId }] = (await s.owner('memberships', { person: id })).items;
+    await s.owner('removeMember', { id: membershipId });
+    const next = { subject: newSubject('auth0') };
+    // Only with a group can the code let them in, and until then it still waits.
+    const { code } = await s.makeAccountCode(id);
+    assert.equal(refusal(await s.useCode(next, code)), 'CodeRefused');
+    const added = (await s.owner('addMember', { person: id, tenancyGroup: s.tenancyGroup.id })).membership;
+    assert.deepEqual([added.person, added.tenancyGroup], [id, s.tenancyGroup.id]);
+    assert.deepEqual((await s.owner('addMember', { person: id, tenancyGroup: s.tenancyGroup.id })).membership, added);
+    const { signIn } = worked(await s.useCode(next, code));
+    assert.deepEqual([signIn.userId, signIn.defaultTenancyGroupId], [id, s.tenancyGroup.id]);
+    const [lost] = await s.methodsOf(id);
+    assert.equal(lost.subject, subject);
+    await s.owner('endSignInMethod', { id: lost.id });
+  });
+
+  it('can be added to a second group, which leaves their default', async () => {
+    const { id, subject } = await s.newPerson();
+    const { tenancyGroup } = await s.owner('createTenancyGroup', { name: 'Cabin' });
+    await s.owner('addMember', { person: id, tenancyGroup: tenancyGroup.id });
+    const { signIn } = worked(await s.resolve({ subject }));
+    assert.equal(signIn.defaultTenancyGroupId, s.tenancyGroup.id);
+    assert.deepEqual(signIn.tenancyGroups.map((group: any) => group.name), ['Home', 'Cabin']);
+    assert.equal(refusal(await membership.call('owner', 'addMember', { person: id, tenancyGroup: id })), 'NotFound');
+    assert.equal(refusal(await membership.call('owner', 'addMember', { person: tenancyGroup.id, tenancyGroup: tenancyGroup.id })), 'NotFound');
+  });
+});
+
+// @spec(entities.person.rules.removal-ends-waiting)
+describe('removing a person', () => {
+  it('ends the invite that waits for their address and their account code, so that nothing lets them back', async () => {
+    const [address, unrelated] = [newAddress(), newAddress()];
+    const waiting = await s.awaitAddress(address, [{ service: s.recipes.id }]);
+    const other = await s.awaitAddress(unrelated);
+    // They get in with a code, so the invite for their address still waits.
+    const { id, subject } = await s.newPerson({ verifiedEmail: address });
+    const account = await s.makeAccountCode(id);
+    await s.owner('removePerson', { id });
+    assert.equal((await s.owner('invite', { id: waiting.id })).status, 'WITHDRAWN');
+    assert.equal((await s.owner('accountCode', { id: account.accountCode.id })).status, 'WITHDRAWN');
+    assert.equal((await s.owner('invite', { id: other.id })).status, 'WAITING');
+    for (const audience of [WISHLIST, RECIPES]) {
+      assert.equal(refusal(await s.resolve({ subject, audience, email: address })), 'InviteNeeded');
+      assert.equal(refusal(await s.useCode({ subject: newSubject(), audience }, account.code)), 'CodeRefused');
+    }
+    assert.deepEqual((await s.owner('memberships', { person: id })).items, []);
+  });
+});
+
 // @spec(entities.person.rules.own-addresses)
 describe('a verified address', () => {
   it('belongs to one person: a new sign-in with it is never a second one', async () => {
     const address = newAddress();
+    // Not by an invite that waited for that very address from before, either.
+    await s.awaitAddress(address);
     const { id } = await s.newPerson({ verifiedEmail: address.toUpperCase() });
     assert.deepEqual((await s.owner('person', { id })).addresses, [address]);
     assert.equal((await s.methodsOf(id))[0].verifiedAddress, address);
     const subject = newSubject('auth0');
     assert.equal(provider(await s.resolve({ subject, verifiedEmail: address })), 'google-oauth2');
+    assert.equal(provider(await s.resolve({ subject: newSubject(), email: address })), 'google-oauth2');
     const { code, invite } = await s.makeCode();
+    // The one case that tells a good code from a bad one, which the contract accepts.
     assert.equal(provider(await s.useCode({ subject, verifiedEmail: address }, code)), 'google-oauth2');
     assert.equal((await s.owner('invite', { id: invite.id })).status, 'WAITING');
     assert.equal(refusal(await s.useCode({ subject, verifiedEmail: address }, 'nonsense')), 'CodeRefused');
-    // Nor by an invite for that very address.
-    await s.awaitAddress(address);
-    assert.equal(provider(await s.resolve({ subject: newSubject(), email: address, verifiedEmail: address })), 'google-oauth2');
-    assert.equal(provider(await s.resolve({ subject: newSubject(), email: address })), null);
   });
 
   it('goes to one of two sign-ins that become people at the same moment', async () => {

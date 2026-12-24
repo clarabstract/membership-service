@@ -57,7 +57,7 @@ export function uuid(id: string): string {
 const SCOPES = ['membership:read', 'membership:write'];
 /** The owner signed in on the admin page, the Action's credential, and somebody else. */
 export const CALLERS = {
-  owner: { userId: '01jdq8m2k4t9v6x3c5b7n0p2r4', roles: ['CHAT', 'SCRIPT', 'OWNER'] },
+  owner: { userId: '01jdq8m2k4t9v6x3c5b7n0p2r4', roles: ['CHAT', 'OWNER'] },
   action: { userId: '01jdq8m2k4t9v6x3c5b7n0p2r6', roles: ['SCRIPT'] },
   other: { userId: '01jdq8m2k4t9v6x3c5b7n0p2r7', roles: ['CHAT'] },
 } as const;

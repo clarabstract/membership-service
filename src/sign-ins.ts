@@ -30,7 +30,8 @@ interface TakenInvite {
   id: string;
   intendedFor: string;
   tenancyGroupId: string;
-  newPersonId: string | null;
+  /** Whom it lets in: the sign-in's person, or the one to make. */
+  personId: string;
 }
 
 /** A payload with one declared error. The runner then undoes everything the handler wrote. */
@@ -47,6 +48,11 @@ async function inviteNeeded({ tx, method, verifiedEmail }: Attempt) {
   });
 }
 
+/** @spec(entities.person.rules.vouched-address) */
+const verifiedAddressNeeded = () =>
+  refused('VerifiedAddressNeeded', 'Verify the email address of this sign-in, then sign in again.');
+const isUnvouched = ({ method, verifiedEmail }: Attempt) => method === undefined && verifiedEmail === undefined;
+
 /** Locks a person, so that their ways in, groups and services stay as they are until the transaction ends. */
 export async function lockPerson(tx: Tx, id: string): Promise<boolean> {
   return (await tx`select id from person where id = ${id} for update`).length > 0;
@@ -54,7 +60,8 @@ export async function lockPerson(tx: Tx, id: string): Promise<boolean> {
 
 async function findMethod(tx: Tx, issuer: string, subject: string) {
   const find = async () => tx<NonNullable<Attempt['method']>[]>`
-    select id, person_id as "personId", status from sign_in_method where issuer = ${issuer} and subject = ${subject}`;
+    select id, person_id as "personId", status from sign_in_method
+    where issuer = ${issuer} and subject = ${subject} and status <> 'RELEASED'`;
   const [method] = await find();
   if (method === undefined) return undefined;
   await lockPerson(tx, method.personId);
@@ -149,11 +156,12 @@ async function answer(attempt: Attempt) {
   return { signIn: { userId: personId, role: access.role, defaultTenancyGroupId: defaultId, tenancyGroups: groups } };
 }
 
+/** Only for a sign-in that some provider vouches for an address of. */
 async function addMethod(attempt: Attempt, personId: string): Promise<void> {
   const id = newId();
   await attempt.tx`
-    insert into sign_in_method (tenant_id, id, person_id, issuer, subject)
-    values (${attempt.tenantId}, ${id}, ${personId}, ${attempt.issuer}, ${attempt.subject})`;
+    insert into sign_in_method (tenant_id, id, person_id, issuer, subject, verified_address)
+    values (${attempt.tenantId}, ${id}, ${personId}, ${attempt.issuer}, ${attempt.subject}, ${attempt.verifiedEmail!})`;
   attempt.method = { id, personId, status: 'ACTIVE' };
 }
 
@@ -166,6 +174,21 @@ export async function openService(tx: Tx, tenantId: string, personId: string, se
 }
 
 /**
+ * Puts a person in a tenancy group, which is their default when it is their only one.
+ *
+ * @spec(entities.person.rules.default-is-own)
+ */
+export async function joinGroup(tx: Tx, tenantId: string, personId: string, tenancyGroupId: string): Promise<void> {
+  await tx`
+    insert into membership (tenant_id, id, person_id, tenancy_group_id)
+    values (${tenantId}, ${newId()}, ${personId}, ${tenancyGroupId})
+    on conflict (tenant_id, person_id, tenancy_group_id) do nothing`;
+  await tx`
+    update person set default_tenancy_group_id = ${tenancyGroupId}
+    where id = ${personId} and default_tenancy_group_id is null`;
+}
+
+/**
  * Gives the sign-in what an invite just taken for it opens, and answers. It
  * becomes a person first when it belongs to nobody. If the address it brings
  * turns out to be somebody's, it is refused, which undoes everything.
@@ -175,19 +198,14 @@ export async function openService(tx: Tx, tenantId: string, personId: string, se
 async function applyInvite(attempt: Attempt, invite: TakenInvite) {
   const { tx, tenantId } = attempt;
   if (attempt.method === undefined) {
-    const id = invite.newPersonId ?? newId();
-    await tx`insert into person (tenant_id, id, name, invite_id) values (${tenantId}, ${id}, ${invite.intendedFor}, ${invite.id})`;
-    await addMethod(attempt, id);
+    await tx`
+      insert into person (tenant_id, id, name, invite_id)
+      values (${tenantId}, ${invite.personId}, ${invite.intendedFor}, ${invite.id})`;
+    await addMethod(attempt, invite.personId);
     if (!(await claimAddress(attempt))) return inviteNeeded({ ...attempt, method: undefined });
   }
-  const { personId } = attempt.method!;
-  await tx`
-    insert into membership (tenant_id, id, person_id, tenancy_group_id)
-    values (${tenantId}, ${newId()}, ${personId}, ${invite.tenancyGroupId})
-    on conflict (tenant_id, person_id, tenancy_group_id) do nothing`;
-  await tx`
-    update person set default_tenancy_group_id = ${invite.tenancyGroupId}
-    where id = ${personId} and default_tenancy_group_id is null`;
+  const { personId } = invite;
+  await joinGroup(tx, tenantId, personId, invite.tenancyGroupId);
   const opened = await tx<{ serviceId: string; role: Role }[]>`
     select service_id as "serviceId", role from invite_service where invite_id = ${invite.id} order by id`;
   for (const { serviceId, role } of opened) await openService(tx, tenantId, personId, serviceId, role);
@@ -202,24 +220,23 @@ async function applyInvite(attempt: Attempt, invite: TakenInvite) {
  */
 async function takeAddress({ tx, email, serviceId, method }: Attempt): Promise<TakenInvite | undefined> {
   if (email === undefined || serviceId === undefined) return undefined;
-  const personId = method?.personId ?? null;
   const [taken] = await tx<TakenInvite[]>`
-    update invite set uses = uses + 1, status = case when uses + 1 = use_limit then 'USED' else status end
+    update invite set status = 'USED', used_at = now(), used_by_person_id = coalesce(${method?.personId ?? null}::uuid, new_person_id, ${newId()})
     where way_in = 'ADDRESS' and intended_for = ${email} and status = 'WAITING' and lapses_at > now()
       and (exists (select from invite_service s where s.invite_id = invite.id and s.service_id = ${serviceId})
-        or exists (select from service_access a where a.person_id = ${personId}::uuid and a.service_id = ${serviceId}))
-    returning id, intended_for as "intendedFor", tenancy_group_id as "tenancyGroupId", new_person_id as "newPersonId"`;
+        or exists (select from service_access a where a.person_id = ${method?.personId ?? null}::uuid and a.service_id = ${serviceId}))
+    returning id, intended_for as "intendedFor", tenancy_group_id as "tenancyGroupId", used_by_person_id as "personId"`;
   return taken;
 }
 
 /** @spec(entities.invite.lifecycles.status.transitions.use-code) */
-async function takeCode({ tx, serviceId }: Attempt, hash: Buffer): Promise<TakenInvite | undefined> {
+async function takeCode({ tx, serviceId, method }: Attempt, hash: Buffer): Promise<TakenInvite | undefined> {
   if (serviceId === undefined) return undefined;
   const [taken] = await tx<TakenInvite[]>`
-    update invite set uses = uses + 1, status = case when uses + 1 = use_limit then 'USED' else status end
+    update invite set status = 'USED', used_at = now(), used_by_person_id = coalesce(${method?.personId ?? null}::uuid, new_person_id, ${newId()})
     where code_hash = ${hash} and status = 'WAITING' and lapses_at > now()
       and exists (select from invite_service s where s.invite_id = invite.id and s.service_id = ${serviceId})
-    returning id, intended_for as "intendedFor", tenancy_group_id as "tenancyGroupId", new_person_id as "newPersonId"`;
+    returning id, intended_for as "intendedFor", tenancy_group_id as "tenancyGroupId", used_by_person_id as "personId"`;
   return taken;
 }
 
@@ -272,12 +289,14 @@ async function useAccountCode(attempt: Attempt, hash: Buffer) {
 // @spec(schema.Mutation.resolveSignIn)
 export const resolveSignIn: Handler<SignInArgs> = async (context) => {
   const attempt = await begin(context);
+  if (isUnvouched(attempt)) return verifiedAddressNeeded();
   return (await resolve(attempt)) ?? inviteNeeded(attempt);
 };
 
 // @spec(schema.Mutation.useSignInCode)
 export const useSignInCode: Handler<SignInArgs & { code: string }> = async (context) => {
   const attempt = await begin(context);
+  if (isUnvouched(attempt)) return verifiedAddressNeeded();
   const already = await resolve(attempt);
   if (already !== undefined) return already;
 
@@ -290,6 +309,6 @@ export const useSignInCode: Handler<SignInArgs & { code: string }> = async (cont
   const wouldBeSecond = await hasSomeonesAddress(attempt);
   const invite = await takeCode(attempt, hash);
   if (invite === undefined) return codeRefused();
-  // The refusal undoes the taking, so the code still waits.
+  // The refusal undoes the taking, so the code still waits. It tells that the code is good, which the contract accepts.
   return wouldBeSecond ? inviteNeeded(attempt) : applyInvite(attempt, invite);
 };

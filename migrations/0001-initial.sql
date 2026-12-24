@@ -23,8 +23,6 @@ create table service (
   position bigint generated always as identity,
   name text not null check (char_length(name) between 1 and 64),
   audience text not null check (char_length(audience) between 1 and 500),
-  -- Who may sign up by themselves. A service open to anyone would have another value.
-  sign_up text not null default 'INVITED_ONLY' check (sign_up in ('INVITED_ONLY')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
@@ -38,6 +36,7 @@ create table invite (
   tenant_id uuid not null,
   id uuid not null,
   position bigint generated always as identity,
+  -- @spec(entities.invite.properties.way-in)
   way_in text not null check (way_in in ('ADDRESS', 'CODE')),
   -- The awaited address in lower case, or the maker's words for who gets the code.
   intended_for text not null check (char_length(intended_for) between 1 and 254),
@@ -46,15 +45,13 @@ create table invite (
   tenancy_group_id uuid not null,
   -- The ID that the person it makes gets, when the owner chose one.
   new_person_id uuid,
-  -- 'OWNER' is the service's owner directly, who is no person here. Only then is made_by_person_id null.
-  made_by text not null check (made_by in ('OWNER', 'PERSON')),
-  made_by_person_id uuid,
-  -- Always 1 for now. A code for several people would have more.
-  use_limit integer not null default 1 check (use_limit >= 1),
-  uses integer not null default 0 check (uses between 0 and use_limit),
+  -- Whom it let in, and when. The person may be made in the same transaction, after this is written.
+  used_by_person_id uuid,
+  used_at timestamptz,
   lapses_at timestamptz not null default now() + interval '30 days',
   -- A waiting row past lapses_at has lapsed too, whether or not this says so yet.
   -- @spec(entities.invite.lifecycles.status)
+  -- @spec(entities.invite.lifecycles.status.transitions.lapse)
   status text not null default 'WAITING' check (status in ('WAITING', 'USED', 'WITHDRAWN', 'LAPSED')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -62,8 +59,8 @@ create table invite (
   unique (tenant_id, position),
   unique (tenant_id, code_hash),
   check ((way_in = 'CODE') = (code_hash is not null)),
-  check ((made_by = 'PERSON') = (made_by_person_id is not null)),
-  check ((status = 'USED') = (uses = use_limit)),
+  check ((status = 'USED') = (used_by_person_id is not null)),
+  check ((status = 'USED') = (used_at is not null)),
   foreign key (tenant_id, tenancy_group_id) references tenancy_group (tenant_id, id)
 );
 -- @spec(entities.invite.identity)
@@ -71,7 +68,6 @@ create unique index invite_same_address on invite (tenant_id, intended_for)
   where way_in = 'ADDRESS' and status = 'WAITING';
 -- @spec(entities.person.rules.own-id)
 create unique index invite_same_new_person on invite (tenant_id, new_person_id) where status = 'WAITING';
-create index invite_made_by_person on invite (tenant_id, made_by_person_id);
 
 -- @spec(entities.invite.definitions.services-opened)
 create table invite_service (
@@ -79,6 +75,7 @@ create table invite_service (
   id uuid not null,
   invite_id uuid not null,
   service_id uuid not null,
+  -- @spec(entities.invite.definitions.services-as-admin)
   role text not null check (role in ('ADMIN', 'MEMBER')),
   created_at timestamptz not null default now(),
   primary key (tenant_id, id),
@@ -87,8 +84,6 @@ create table invite_service (
   foreign key (tenant_id, service_id) references service (tenant_id, id)
 );
 
--- Who invited a person is the maker of their invite. Neither row can lose
--- it, so it is read from there and not copied here.
 -- @spec(entities.person)
 create table person (
   tenant_id uuid not null,
@@ -97,14 +92,20 @@ create table person (
   name text not null check (char_length(name) between 1 and 254),
   default_tenancy_group_id uuid,
   invite_id uuid not null,
+  -- Null when the owner invited them directly, which is everyone while only the owner makes invites.
+  -- @spec(entities.person.properties.invited-by-person)
+  invited_by_person_id uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
   unique (tenant_id, position),
-  foreign key (tenant_id, invite_id) references invite (tenant_id, id)
+  foreign key (tenant_id, invite_id) references invite (tenant_id, id),
+  foreign key (tenant_id, invited_by_person_id) references person (tenant_id, id)
 );
 create index person_invite on person (tenant_id, invite_id);
-alter table invite add foreign key (tenant_id, made_by_person_id) references person (tenant_id, id);
+create index person_invited_by on person (tenant_id, invited_by_person_id);
+alter table invite add foreign key (tenant_id, used_by_person_id) references person (tenant_id, id)
+  deferrable initially deferred;
 
 -- @spec(entities.sign-in-method)
 create table sign_in_method (
@@ -115,18 +116,20 @@ create table sign_in_method (
   issuer text not null check (char_length(issuer) between 1 and 500),
   subject text not null check (char_length(subject) between 1 and 500),
   -- The last one the provider vouched for. Information only: person_address says whose an address is.
-  verified_address text check (char_length(verified_address) <= 254),
+  verified_address text not null check (char_length(verified_address) <= 254),
   -- @spec(entities.sign-in-method.lifecycles.status)
-  status text not null default 'ACTIVE' check (status in ('ACTIVE', 'ENDED')),
+  status text not null default 'ACTIVE' check (status in ('ACTIVE', 'ENDED', 'RELEASED')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
   unique (tenant_id, position),
   unique (tenant_id, person_id, id),
-  -- @spec(entities.sign-in-method.identity)
-  constraint sign_in_method_same_sign_in unique (tenant_id, issuer, subject),
   foreign key (tenant_id, person_id) references person (tenant_id, id)
 );
+
+-- @spec(entities.sign-in-method.identity)
+create unique index sign_in_method_same_sign_in on sign_in_method (tenant_id, issuer, subject) where status <> 'RELEASED';
+create index sign_in_method_person on sign_in_method (tenant_id, person_id);
 
 -- @spec(entities.person.definitions.addresses)
 create table person_address (
@@ -155,6 +158,7 @@ create table account_code (
   lapses_at timestamptz not null default now() + interval '1 day',
   -- As in invite.
   -- @spec(entities.account-code.lifecycles.status)
+  -- @spec(entities.account-code.lifecycles.status.transitions.lapse)
   status text not null default 'WAITING' check (status in ('WAITING', 'USED', 'WITHDRAWN', 'LAPSED')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -194,6 +198,7 @@ create table service_access (
   position bigint generated always as identity,
   person_id uuid not null,
   service_id uuid not null,
+  -- @spec(entities.service-access.properties.role)
   role text not null check (role in ('ADMIN', 'MEMBER')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -210,7 +215,7 @@ create index service_access_service on service_access (tenant_id, service_id);
 -- mistake. The service's login doesn't own the tables, so it can't switch
 -- these triggers off.
 -- @spec(entities.person.rules.invitation-kept)
--- @spec(entities.invite.rules.maker-kept)
+-- @spec(entities.invite.rules.kept)
 create function refuse_loss() returns trigger language plpgsql as $$
 begin
   raise exception 'This row of % is kept as it is.', tg_table_name using errcode = 'restrict_violation';
@@ -225,6 +230,21 @@ begin
       using errcode = 'restrict_violation';
   end if;
   return new;
+end
+$$;
+
+-- An address is let go only once a released way to sign in brought it and none that is still the person's does.
+-- @spec(entities.person.rules.own-addresses)
+create function refuse_loss_unless_released() returns trigger language plpgsql as $$
+begin
+  if exists (
+    select from sign_in_method m
+    where m.person_id = old.person_id and m.status <> 'RELEASED'
+      and (m.id = old.sign_in_method_id or m.verified_address = old.address)
+  ) then
+    raise exception 'This row of % is kept as it is.', tg_table_name using errcode = 'restrict_violation';
+  end if;
+  return old;
 end
 $$;
 
@@ -243,7 +263,7 @@ create trigger kept_columns before update on person
 create trigger kept_rows before delete on invite for each row execute function refuse_loss();
 create trigger kept_table before truncate on invite for each statement execute function refuse_loss();
 create trigger kept_columns before update on invite
-  for each row execute function allow_changes_only_to('uses', 'status', 'updated_at');
+  for each row execute function allow_changes_only_to('used_by_person_id', 'used_at', 'status', 'updated_at');
 create trigger kept_rows before delete on invite_service for each row execute function refuse_loss();
 create trigger kept_table before truncate on invite_service for each statement execute function refuse_loss();
 create trigger kept_columns before update on invite_service
@@ -252,7 +272,7 @@ create trigger kept_rows before delete on sign_in_method for each row execute fu
 create trigger kept_table before truncate on sign_in_method for each statement execute function refuse_loss();
 create trigger kept_columns before update on sign_in_method
   for each row execute function allow_changes_only_to('verified_address', 'status', 'updated_at');
-create trigger kept_rows before delete on person_address for each row execute function refuse_loss();
+create trigger kept_rows before delete on person_address for each row execute function refuse_loss_unless_released();
 create trigger kept_table before truncate on person_address for each statement execute function refuse_loss();
 create trigger kept_columns before update on person_address
   for each row execute function refuse_loss();
@@ -260,11 +280,13 @@ create trigger kept_rows before delete on account_code for each row execute func
 create trigger kept_table before truncate on account_code for each statement execute function refuse_loss();
 create trigger kept_columns before update on account_code
   for each row execute function allow_changes_only_to('status', 'updated_at');
--- An invite or an account code that has ended stays as it ended.
+-- An invite or an account code that has ended stays as it ended, and so does a released way to sign in.
 create trigger kept_ended before update on invite
   for each row when (old.status <> 'WAITING') execute function refuse_loss();
 create trigger kept_ended before update on account_code
   for each row when (old.status <> 'WAITING') execute function refuse_loss();
+create trigger kept_ended before update on sign_in_method
+  for each row when (old.status = 'RELEASED') execute function refuse_loss();
 
 create trigger updated_at before update on tenancy_group
   for each row when (old.* is distinct from new.*) execute function set_updated_at();

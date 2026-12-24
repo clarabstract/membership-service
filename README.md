@@ -44,32 +44,45 @@ first signs in, because neither ID can change afterwards.
 | Let somebody use one more service | `allowService`, or another invite |
 | Make somebody an admin of one service, or a member again | `changeServiceRole` |
 | Give an account another way to sign in | `createAccountCode`. The code works once, for a day, and a new one replaces it |
-| Take a way to sign in off | `endSignInMethod`, but not the last one |
+| Take a way to sign in off | `endSignInMethod`, but not the last one. It stays held for that person |
+| Undo that the wrong person typed an account code | `releaseSignInMethod`, which also lets go of the address it brought. They can then be invited as themselves |
+| Put somebody who is here already in a tenancy group | `addMember`. It opens no service: that is `allowService` |
 | Stop an invite or a code | `withdrawInvite`, `withdrawAccountCode` |
 | Take somebody out | `removeServiceAccess`, `removeMember`, or `removePerson` for everything at once |
-| See who invited whom | `person`, and `people` with `invitedByPerson` or `invitedByOwner` |
+| See who used an invite, and when | `invite`, `invites` |
+| Change what a service is called, or its address | `renameService`, `changeServiceAudience` |
 
 A change reaches somebody's token when it is next renewed.
 
-`createInviteCode` and `createAccountCode` say on the page that sending them twice
-does the same as once. That isn't quite so: a second `createInviteCode` makes a
-second code. They are declared that way because the runtime would otherwise keep
-their answer, with the code in it, for a repeat. If the page tried again by itself,
-`invites` shows the extra one, to withdraw.
+A new code takes the place of one that still waits: an account code for the same
+person, and an invite code with the same `intendedFor` for the same services and
+tenancy group. So two people who go by the same name need a different `intendedFor`
+each, or the first one's code stops working.
+
+`removePerson` also withdraws the account code and the invites by address that wait
+for them. An invite code isn't tied to a person: withdraw it yourself if they may
+have one. Somebody who is here already, removed or not, is let in again with
+`addMember` and `allowService`, or by an invite code. An invite for their address is
+refused, and says whose it is.
 
 ## What it holds to
 
 - **An address belongs to one person at most.** A new sign-in whose verified
   address is somebody's never becomes a second person, not even with a valid
   invite. It can only join that person's account, with an account code. An
-  address by itself never joins anything.
-- **Who invited a person is never lost.** People, their ways to sign in, their
-  addresses, invites and account codes are ended and never deleted. The database
-  itself refuses to delete them or to change who made or used what. Somebody who
-  was removed and is invited again is the same person.
+  address by itself never joins anything. Only `releaseSignInMethod` frees one.
+- **Nobody new without a verified address.** A sign-in that belongs to nobody and
+  brings none is refused with `VerifiedAddressNeeded`, whatever code it has.
+- **Who invited a person is never lost.** People, their ways to sign in, invites
+  and account codes are ended and never deleted. The database itself refuses to
+  delete them, or to change who was invited by whom and who used what. Somebody
+  who was removed and is let in again is the same person, unless their way to sign
+  in was released.
 - **Codes are kept only as SHA-256 hashes**, of 80 random bits. Nothing counts
   wrong codes; their length is what keeps them from being guessed.
-- **A refusal doesn't say why.** There are two: `InviteNeeded` and `CodeRefused`.
+- **A refusal doesn't say whether a code or an address was ever good.** The one
+  accepted exception: a good invite code typed by someone whose verified address
+  is another account's gets `InviteNeeded`, and a bad one `CodeRefused`.
 
 ## Call it from a sign-in
 
@@ -92,7 +105,8 @@ curl <address>/jsonrpc -H "Authorization: Bearer $ACTION_TOKEN" -H 'Content-Type
 ```
 
 `email` is what an invite by address is matched to. `verifiedEmail` is what makes an
-address the person's. Send either only when the provider has verified it.
+address the person's, and a sign-in that is new here needs it. Send either only when
+the provider has verified it.
 
 ## Run it locally
 
@@ -130,17 +144,19 @@ other services that use it as their `tenant_id`.
 For the same reason this service's own sign-in can't ask this service. It keeps one
 fixed tenant, so the owner gets in also when everything else here is wrong.
 
-The tables have room for what isn't offered yet: codes for several people
-(`invite.use_limit`), invites that people make (`invite.made_by`), and services that
-anyone may join (`service.sign_up`). Which tenancy groups a sign-in works in may
-one day differ by service; `groupsFor` in `src/sign-ins.ts` is the one place that
-decides it.
+Only the owner makes invites, and each lets one person in. Codes for several people,
+invites that people make and services that anyone may join would each need a
+migration. Every person already has the person who invited them
+(`person.invited_by_person_id`), which is empty for now: the owner did. Which tenancy
+groups a sign-in works in may one day differ by service; `groupsFor` in
+`src/sign-ins.ts` is the one place that decides it.
 
 ## Deploy it
 
 With [service-deployment-setup](../service-deployment-setup), after `npm run build`.
-The owner needs the roles `CHAT`, `SCRIPT` and `OWNER`, and the Action's credential
-`SCRIPT` alone. An applied migration can't be changed: add a new file.
+The owner needs the roles `CHAT` and `OWNER`, and the Action's credential `SCRIPT`
+alone. With `SCRIPT` as well, the owner's admin page would also show the two
+operations that only the Action is to call. An applied migration can't be changed: add a new file.
 
 ## Not verified
 

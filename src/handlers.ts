@@ -4,7 +4,7 @@ import { page, type PageArgs } from './pages.ts';
 import {
   findAccesses, findAccountCodes, findGroups, findInvites, findMemberships, findMethods, findPeople, findServices, type Role, type Tx,
 } from './records.ts';
-import { lockPerson, openService, refused, resolveSignIn, useSignInCode } from './sign-ins.ts';
+import { joinGroup, lockPerson, openService, refused, resolveSignIn, useSignInCode } from './sign-ins.ts';
 import { comparedAddress, savedAudience, savedName } from './text-formats.ts';
 
 const MOST_SERVICES = 100;
@@ -26,13 +26,8 @@ const tenancyGroups: Handler<PageArgs> = ({ args, tx }) => page(args, (range) =>
 // @spec(schema.Query.person)
 const person: ById = ({ args, tx }) => orNull(findPeople(tx, args));
 // @spec(schema.Query.people)
-const people: Handler<PageArgs & { invitedByPerson?: string | null; invitedByOwner?: boolean | null }> = ({ args, tx }) => {
-  const { invitedByPerson, invitedByOwner } = args;
-  if (invitedByPerson != null && invitedByOwner === true) {
-    throw new BadInputError('Give `invitedByPerson` or `invitedByOwner`, not both.');
-  }
-  return page(args, (range) => findPeople(tx, { invitedByPerson, invitedByOwner, ...range }));
-};
+const people: Handler<PageArgs & { invitedByPerson?: string | null }> = ({ args, tx }) =>
+  page(args, (range) => findPeople(tx, { invitedByPerson: args.invitedByPerson, ...range }));
 // @spec(schema.Query.signInMethod)
 const signInMethod: ById = ({ args, tx }) => orNull(findMethods(tx, args));
 // @spec(schema.Query.signInMethods)
@@ -75,6 +70,13 @@ const addService: Handler<{ name: string; audience: string }> = async ({ args, t
   return added === undefined ? audienceTaken(tx, audience) : { service: added };
 };
 
+// @spec(schema.Mutation.renameService)
+const renameService: Handler<{ id: string; name: string }> = async ({ args, tx }) => {
+  const [renamed] = await tx`
+    update service set name = ${savedName(args.name)} where id = ${args.id} returning id, name, audience`;
+  return renamed === undefined ? notFound('service') : { service: renamed };
+};
+
 // @spec(schema.Mutation.changeServiceAudience)
 const changeServiceAudience: Handler<{ id: string; audience: string }> = async ({ args, tx }) => {
   const audience = savedAudience(args.audience);
@@ -111,14 +113,24 @@ interface InviteArgs {
   tenancyGroup?: string | null;
 }
 
+/** Withdraws the waiting codes that a new one takes the place of. */
+async function endCodesLike(tx: Tx, intendedFor: string, tenancyGroupId: string, services: string[]): Promise<void> {
+  // The same code asked for twice at once takes turns, so that one of them is left.
+  await tx`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify([intendedFor, tenancyGroupId])}, 1))`;
+  await tx`
+    update invite set status = case when lapses_at <= now() then 'LAPSED' else 'WITHDRAWN' end
+    where way_in = 'CODE' and status = 'WAITING' and intended_for = ${intendedFor} and tenancy_group_id = ${tenancyGroupId}
+      and array(select s.service_id from invite_service s where s.invite_id = invite.id order by s.service_id)
+        = array(select id from unnest(${services}::uuid[]) id order by id)`;
+}
+
 /** What lets the person in: a code, or an address with perhaps the ID that the person is to have. */
 type WayIn = { codeHash: Buffer; personId?: undefined } | { codeHash?: undefined; personId: string | null };
 
 /**
  * Makes an invite.
- * Only the owner can call what leads here, so the maker is always the owner.
  *
- * @spec(entities.invite.rules.maker-kept)
+ * @spec(entities.invite.identity)
  */
 async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, intendedFor: string, way: WayIn) {
   const wayIn = way.codeHash === undefined ? 'ADDRESS' : 'CODE';
@@ -138,8 +150,9 @@ async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, inte
   if (group === undefined) return refused('TenancyGroupNotNamed', 'There is no tenancy group yet. Make one first.');
   if (groups.length > 1) return refused('TenancyGroupNotNamed', 'There are several tenancy groups. Say which one in `tenancyGroup`.');
 
-  // One that has lapsed no longer keeps its address or its person's ID.
-  if (wayIn === 'ADDRESS') {
+  if (wayIn === 'CODE') await endCodesLike(tx, intendedFor, group.id, ids);
+  else {
+    // One that has lapsed no longer keeps its address or its person's ID.
     await tx`
       update invite set status = 'LAPSED'
       where way_in = 'ADDRESS' and (intended_for = ${intendedFor} or new_person_id = ${personId})
@@ -148,12 +161,11 @@ async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, inte
   const id = newId();
   for (;;) {
     const [made] = await tx`
-      insert into invite (tenant_id, id, way_in, intended_for, code_hash, tenancy_group_id, new_person_id, made_by)
-      values (${caller.tenantId}, ${id}, ${wayIn}, ${intendedFor}, ${way.codeHash ?? null}, ${group.id}, ${personId}, 'OWNER')
+      insert into invite (tenant_id, id, way_in, intended_for, code_hash, tenancy_group_id, new_person_id)
+      values (${caller.tenantId}, ${id}, ${wayIn}, ${intendedFor}, ${way.codeHash ?? null}, ${group.id}, ${personId})
       on conflict do nothing
       returning id`;
     if (made !== undefined) break;
-    // @spec(entities.invite.identity)
     const [waiting] = await tx<{ id: string }[]>`
       select id from invite where way_in = 'ADDRESS' and intended_for = ${intendedFor} and status = 'WAITING'`;
     if (waiting !== undefined) {
@@ -179,6 +191,13 @@ async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, inte
 const addPersonByAddress: Handler<InviteArgs & { address: string; personId?: string | null }> = async (context) => {
   const address = comparedAddress(context.args.address);
   if (address === undefined) throw new BadInputError("`address` isn't an email address.");
+  // @spec(entities.person.rules.own-addresses)
+  const { tx } = context;
+  const [owner] = await tx<{ id: string }[]>`select person_id as id from person_address where address = ${address}`;
+  if (owner !== undefined) {
+    const [person] = await findPeople(tx, { id: owner.id });
+    return refused('AddressTaken', "This address is a person's already.", { person });
+  }
   return makeInvite(context, address, { personId: context.args.personId ?? null });
 };
 
@@ -226,17 +245,54 @@ const withdrawAccountCode: ById = async ({ args, tx }) => {
   return { accountCode: record };
 };
 
+/**
+ * A way to sign in, with its person locked, and whether it is the last active one they have.
+ *
+ * @spec(entities.person.rules.keeps-a-way-in)
+ */
+async function lockMethod(tx: Tx, id: string) {
+  const [found] = await tx<{ personId: string }[]>`select person_id as "personId" from sign_in_method where id = ${id}`;
+  if (found === undefined) return undefined;
+  await lockPerson(tx, found.personId);
+  const [method] = await tx<{ personId: string; status: string; isLast: boolean }[]>`
+    select person_id as "personId", status, status = 'ACTIVE' and not exists (
+      select from sign_in_method o where o.person_id = m.person_id and o.id <> m.id and o.status = 'ACTIVE') as "isLast"
+    from sign_in_method m where id = ${id}`;
+  return method;
+}
+const lastSignInMethod = () => refused('LastSignInMethod', "It is the person's last active way to sign in.");
+
 // @spec(schema.Mutation.endSignInMethod)
 // @spec(entities.sign-in-method.lifecycles.status.transitions.end)
 const endSignInMethod: ById = async ({ args, tx }) => {
-  const [method] = await tx<{ personId: string }[]>`select person_id as "personId" from sign_in_method where id = ${args.id}`;
+  const method = await lockMethod(tx, args.id);
   if (method === undefined) return notFound('way to sign in');
-  await lockPerson(tx, method.personId);
-  // @spec(entities.person.rules.keeps-a-way-in)
-  const [other] = await tx`
-    select id from sign_in_method where person_id = ${method.personId} and id <> ${args.id} and status = 'ACTIVE' limit 1`;
-  if (other === undefined) return refused('LastSignInMethod', "It is the person's last way to sign in.");
+  if (method.status === 'RELEASED') {
+    const [released] = await findMethods(tx, args);
+    return refused('SignInMethodReleased', 'The way to sign in was released.', { signInMethod: released });
+  }
+  if (method.isLast) return lastSignInMethod();
   await tx`update sign_in_method set status = 'ENDED' where id = ${args.id} and status = 'ACTIVE'`;
+  return { signInMethod: (await findMethods(tx, args))[0] };
+};
+
+// @spec(schema.Mutation.releaseSignInMethod)
+// @spec(entities.sign-in-method.lifecycles.status.transitions.release)
+const releaseSignInMethod: ById = async ({ args, tx }) => {
+  const method = await lockMethod(tx, args.id);
+  if (method === undefined) return notFound('way to sign in');
+  if (method.isLast) {
+    const [group] = await tx`select id from membership where person_id = ${method.personId} limit 1`;
+    if (group !== undefined) return lastSignInMethod();
+  }
+  await tx`update sign_in_method set status = 'RELEASED' where id = ${args.id} and status <> 'RELEASED'`;
+  // Those that only released ways to sign in brought. The database refuses to let go of any other.
+  await tx`
+    delete from person_address a
+    where a.person_id = ${method.personId} and not exists (
+      select from sign_in_method m
+      where m.person_id = a.person_id and m.status <> 'RELEASED'
+        and (m.id = a.sign_in_method_id or m.verified_address = a.address))`;
   return { signInMethod: (await findMethods(tx, args))[0] };
 };
 
@@ -244,6 +300,14 @@ const endSignInMethod: ById = async ({ args, tx }) => {
 const renamePerson: Handler<{ id: string; name: string }> = async ({ args, tx }) => {
   const [renamed] = await tx`update person set name = ${savedName(args.name)} where id = ${args.id} returning id`;
   return renamed === undefined ? notFound('person') : { person: (await findPeople(tx, { id: args.id }))[0] };
+};
+
+// @spec(schema.Mutation.addMember)
+const addMember: Handler<{ person: string; tenancyGroup: string }> = async ({ args, tx, caller }) => {
+  if (!(await lockPerson(tx, args.person))) return notFound('person');
+  if ((await findGroups(tx, { id: args.tenancyGroup })).length === 0) return notFound('tenancy group');
+  await joinGroup(tx, caller.tenantId, args.person, args.tenancyGroup);
+  return { membership: (await findMemberships(tx, { person: args.person, tenancyGroup: args.tenancyGroup }))[0] };
 };
 
 // @spec(schema.Mutation.removeMember)
@@ -287,13 +351,21 @@ const removePerson: ById = async ({ args, tx }) => {
   await tx`update person set default_tenancy_group_id = null where id = ${args.id}`;
   await tx`delete from membership where person_id = ${args.id}`;
   await tx`delete from service_access where person_id = ${args.id}`;
+  // @spec(entities.person.rules.removal-ends-waiting)
+  await tx`
+    update invite set status = 'WITHDRAWN'
+    where way_in = 'ADDRESS' and status = 'WAITING' and lapses_at > now()
+      and intended_for in (select address from person_address where person_id = ${args.id})`;
+  await tx`
+    update account_code set status = 'WITHDRAWN'
+    where person_id = ${args.id} and status = 'WAITING' and lapses_at > now()`;
   return { person: (await findPeople(tx, args))[0] };
 };
 
 export const handlers = {
   service, services, tenancyGroup, tenancyGroups, person, people, signInMethod, signInMethods, membership, memberships,
   serviceAccess, serviceAccesses, invite, invites, accountCode, accountCodes,
-  addService, changeServiceAudience, createTenancyGroup, renameTenancyGroup, addPersonByAddress, createInviteCode, withdrawInvite,
-  createAccountCode, withdrawAccountCode, endSignInMethod, renamePerson, removeMember, allowService, changeServiceRole,
+  addService, renameService, changeServiceAudience, createTenancyGroup, renameTenancyGroup, addPersonByAddress, createInviteCode, withdrawInvite,
+  createAccountCode, withdrawAccountCode, endSignInMethod, releaseSignInMethod, renamePerson, addMember, removeMember, allowService, changeServiceRole,
   removeServiceAccess, removePerson, resolveSignIn, useSignInCode,
 };

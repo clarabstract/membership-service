@@ -21,7 +21,7 @@ export function refusal(answer: Answer): string | number | undefined {
   return answer.error?.__typename ?? answer.code;
 }
 
-export type SignIn = { subject: string; audience?: string; email?: string; verifiedEmail?: string };
+export type SignIn = { subject: string; audience?: string; email?: string; verifiedEmail?: string | undefined };
 
 /** A directory with one tenancy group and two services, and short ways to do what the tests keep doing. */
 export async function setUp(membership: RunningMembership) {
@@ -29,11 +29,15 @@ export async function setUp(membership: RunningMembership) {
   const { tenancyGroup } = await owner('createTenancyGroup', { name: 'Home' });
   const { service: wishlist } = await owner('addService', { name: 'Wishlist', audience: WISHLIST });
   const { service: recipes } = await owner('addService', { name: 'Recipes', audience: RECIPES });
-  const withDefaults = (signIn: SignIn) => ({ audience: WISHLIST, issuer: ISSUER, ...signIn });
+  /** Each sign-in brings a verified address: the one given as `email`, or else always the same one of its own. */
+  const withDefaults = (signIn: SignIn) => ({
+    audience: WISHLIST, issuer: ISSUER, verifiedEmail: signIn.email ?? `${signIn.subject.replace('|', '-')}@example.org`, ...signIn,
+  });
   const resolve = (signIn: SignIn) => membership.call('action', 'resolveSignIn', withDefaults(signIn));
   const useCode = (signIn: SignIn, code: string) => membership.call('action', 'useSignInCode', { ...withDefaults(signIn), code });
-  const makeCode = (services: object[] = [{ service: wishlist.id }]): Promise<{ invite: any; code: string }> =>
-    owner('createInviteCode', { intendedFor: 'Rook from work', services, tenancyGroup: tenancyGroup.id });
+  /** Made out to somebody else each time, because a code for the same one replaces the last. */
+  const makeCode = (services: object[] = [{ service: wishlist.id }], intendedFor = `Rook ${++count}`): Promise<{ invite: any; code: string }> =>
+    owner('createInviteCode', { intendedFor, services, tenancyGroup: tenancyGroup.id });
   const awaitAddress = async (address: string, services: object[] = [{ service: wishlist.id }]) =>
     (await owner('addPersonByAddress', { address, services, tenancyGroup: tenancyGroup.id })).invite;
   const makeAccountCode = (person: string): Promise<{ accountCode: any; code: string }> => owner('createAccountCode', { person });

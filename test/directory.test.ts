@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import { newId } from 'service-surfaces-host';
 import { handlers } from '../src/handlers.ts';
-import { DIRECTORY, startMembership, uuid, type RunningMembership } from './support/membership.ts';
+import { DIRECTORY, startMembership, uuid, type CallerName, type RunningMembership } from './support/membership.ts';
 import { testServer } from './support/postgres-server.ts';
 import { ISSUER, newAddress, newSubject, RECIPES, refusal, setUp, WISHLIST, worked, type Scenario } from './support/scenario.ts';
 
@@ -26,21 +27,38 @@ const asOwnerOfTables = (work: (tx: any) => Promise<unknown>) =>
 
 // @spec(framework-runtime:requirements.memberships.owner-manages)
 describe('who may call what', () => {
-  it('is the owner alone, but for the two operations of the Action', async () => {
+  it('is the owner for everything but the two sign-in operations, and the Action for those alone', async () => {
+    const allowed = async (caller: CallerName, operation: string) => (await membership.call(caller, operation)).code !== NOT_ALLOWED;
     for (const operation of Object.keys(handlers)) {
       const isSignIn = SIGN_IN_OPERATIONS.includes(operation);
-      assert.equal((await membership.call('other', operation)).code, NOT_ALLOWED, operation);
-      if (!isSignIn) assert.equal((await membership.call('action', operation)).code, NOT_ALLOWED, operation);
+      assert.equal(await allowed('owner', operation), !isSignIn, `owner, ${operation}`);
+      assert.equal(await allowed('action', operation), isSignIn, `action, ${operation}`);
+      assert.equal(await allowed('other', operation), false, `other, ${operation}`);
     }
   });
 
-  it('needs a token, and there is no other way to call', async () => {
-    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'people', params: {} });
-    const headers = { 'Content-Type': 'application/json' };
-    assert.equal((await fetch(`${membership.address}/jsonrpc`, { method: 'POST', headers, body })).status, 401);
-    const authorized = { ...headers, Authorization: `Bearer ${await membership.token('owner')}` };
+  it('shows on the admin page: the owner gets a form for all but the sign-in operations', async () => {
+    const answer = await fetch(`${membership.address}/admin/description.json`, {
+      headers: { Authorization: `Bearer ${await membership.token('owner')}` },
+    });
+    const { operations } = (await answer.json()) as { operations: { name: string }[] };
+    const expected = Object.keys(handlers).filter((operation) => !SIGN_IN_OPERATIONS.includes(operation));
+    assert.deepEqual(operations.map((operation) => operation.name).sort(), expected.sort());
+  });
+
+  it('needs a token on JSON-RPC and GraphQL', async () => {
+    for (const path of ['/jsonrpc', '/graphql']) {
+      const answer = await fetch(`${membership.address}${path}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      assert.equal(answer.status, 401, path);
+    }
+  });
+
+  it('leaves REST, Connect and MCP off', async () => {
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${await membership.token('owner')}` };
     for (const path of ['/mcp', '/api/people', '/membership.v1.MembershipService/People']) {
-      assert.equal((await fetch(`${membership.address}${path}`, { method: 'POST', headers: authorized, body: '{}' })).status, 404, path);
+      assert.equal((await fetch(`${membership.address}${path}`, { method: 'POST', headers, body: '{}' })).status, 404, path);
     }
   });
 });
@@ -49,56 +67,48 @@ describe('who may call what', () => {
 describe('who invited a person', () => {
   const invitedBy = async (id: string) => {
     const person = await s.owner('person', { id });
-    return [person.invitedBy, person.invitedByPerson, person.invite];
+    return [person.invitedByPerson, person.invite];
   };
 
   it('is the owner directly, with the invite and the time, and stays so through everything after', async () => {
     const { id, subject, invite } = await s.newPerson();
     const before = await s.owner('person', { id });
-    assert.deepEqual(await invitedBy(id), ['OWNER', null, invite.id]);
+    assert.deepEqual(await invitedBy(id), [null, invite.id]);
     assert.ok(Math.abs(Date.parse(before.joinedAt) - Date.now()) < 60_000);
 
     // A later invite, by address or by code, doesn't take its place.
     const address = newAddress();
-    await s.awaitAddress(address, [{ service: s.recipes.id }]);
+    const later = await s.awaitAddress(address, [{ service: s.recipes.id }]);
     worked(await s.resolve({ subject, email: address }));
+    assert.equal((await s.owner('invite', { id: later.id })).usedBy, id);
     assert.equal(refusal(await membership.call('owner', 'withdrawInvite', { id: invite.id })), 'InviteNotWaiting');
     await s.owner('renamePerson', { id, name: 'Rook' });
     await s.owner('removePerson', { id });
     const removed = await s.owner('person', { id });
-    assert.deepEqual(removed, { ...before, name: 'Rook', defaultTenancyGroup: null });
+    assert.deepEqual(removed, { ...before, name: 'Rook', defaultTenancyGroup: null, addresses: [...before.addresses, address] });
 
     // The same sign-in is still the same person.
     assert.equal(refusal(await s.resolve({ subject })), 'InviteNeeded');
     assert.equal(worked(await s.useCode({ subject }, (await s.makeCode()).code)).signIn.userId, id);
-    assert.deepEqual(await invitedBy(id), ['OWNER', null, invite.id]);
+    assert.deepEqual(await invitedBy(id), [null, invite.id]);
   });
 
   it('can be a person, whose invited people the owner lists a page at a time', async () => {
     const inviter = await s.newPerson();
-    const invited: string[] = [];
-    for (let i = 0; i < 3; i++) {
-      // No operation lets a person make an invite yet, so the tables' owner writes that this one was made by one.
-      const address = newAddress();
-      const invite = await s.awaitAddress(address);
-      await asOwnerOfTables(async (tx) => {
-        await tx`alter table invite disable trigger kept_columns`;
-        await tx`update invite set made_by = 'PERSON', made_by_person_id = ${uuid(inviter.id)} where id = ${uuid(invite.id)}`;
-        await tx`alter table invite enable trigger kept_columns`;
-      });
-      const { signIn } = worked(await s.resolve({ subject: newSubject(), email: address }));
-      assert.deepEqual(await invitedBy(signIn.userId), ['PERSON', inviter.id, invite.id]);
-      invited.push(signIn.userId);
+    // No operation lets a person invite anyone yet, so their rows are written here.
+    const invited = Array.from({ length: 3 }, newId);
+    for (const id of invited) {
+      await membership.asLogin((tx) => tx`
+        insert into person (tenant_id, id, name, invite_id, invited_by_person_id)
+        values (${uuid(DIRECTORY)}, ${id}, 'Guest', ${uuid(inviter.invite.id)}, ${uuid(inviter.id)})`);
     }
     await s.owner('removePerson', { id: inviter.id });
     const first = await s.owner('people', { invitedByPerson: inviter.id, first: 2 });
     const second = await s.owner('people', { invitedByPerson: inviter.id, first: 2, after: first.next });
-    assert.deepEqual([...first.items, ...second.items].map((person: any) => person.id), invited);
+    const listed = [...first.items, ...second.items];
+    assert.deepEqual(listed.map((person: any) => uuid(person.id)), invited);
+    assert.ok(listed.every((person: any) => person.invitedByPerson === inviter.id));
     assert.equal(second.next, null);
-    const byOwner = (await s.owner('people', { invitedByOwner: true })).items.map((person: any) => person.id);
-    assert.ok(byOwner.includes(inviter.id) && !invited.some((id) => byOwner.includes(id)));
-    const both = await membership.call('owner', 'people', { invitedByOwner: true, invitedByPerson: inviter.id });
-    assert.equal(both.code, BAD_INPUT);
   });
 
   it("can't be changed or lost by any statement of the service's own login", async () => {
@@ -111,9 +121,11 @@ describe('who invited a person', () => {
       `update person set created_at = now() where id = '${person}'`,
       `update person set id = gen_random_uuid() where id = '${person}'`,
       `delete from person where id = '${person}'`,
-      `update invite set made_by = 'PERSON', made_by_person_id = '${uuid(other.id)}' where id = '${made}'`,
+      `update person set invited_by_person_id = '${uuid(other.id)}' where id = '${person}'`,
+      `update invite set used_by_person_id = '${uuid(other.id)}' where id = '${made}'`,
+      `update invite set used_at = now() where id = '${made}'`,
       `update invite set created_at = now() where id = '${made}'`,
-      `update invite set status = 'WAITING', uses = 0 where id = '${made}'`,
+      `update invite set status = 'WAITING', used_by_person_id = null, used_at = null where id = '${made}'`,
       `delete from invite where id = '${made}'`,
       `delete from invite_service where invite_id = '${made}'`,
       `update invite_service set role = 'ADMIN' where invite_id = '${made}'`,
@@ -129,14 +141,14 @@ describe('who invited a person', () => {
     for (const statement of statements) {
       await assert.rejects(membership.asLogin((tx) => tx.unsafe(statement)), /kept as it is|may change|permission denied|must be owner/, statement);
     }
-    assert.deepEqual(await invitedBy(id), ['OWNER', null, invite.id]);
+    assert.deepEqual(await invitedBy(id), [null, invite.id]);
   });
 });
 
 // @spec(entities.invite.rules.code-kept-as-hash)
 // @spec(entities.account-code.rules.kept-as-hash)
 describe('a code in the database', () => {
-  it('is nowhere, whether made, used, or typed in vain', async () => {
+  it('is in no row of any table in the form it is shown or typed, whether made, used, or typed in vain', async () => {
     const used = await s.makeCode();
     worked(await s.useCode({ subject: newSubject() }, used.code));
     const { id } = await s.newPerson();
@@ -157,9 +169,11 @@ describe('a code in the database', () => {
     for (const code of codes) assert.ok(!plain.includes(code.replaceAll('-', '')), code);
   });
 
-  it('is in no kept answer, since what gives one takes no key', async () => {
+  it('can be in no kept answer: what makes or takes a code refuses an idempotency key', async () => {
     const args = { intendedFor: 'Rook', services: [{ service: s.wishlist.id }], idempotencyKey: 'again' };
     assert.equal((await membership.call('owner', 'createInviteCode', args)).code, BAD_INPUT);
+    const { id } = await s.newPerson();
+    assert.equal((await membership.call('owner', 'createAccountCode', { person: id, idempotencyKey: 'again' })).code, BAD_INPUT);
     const signIn = { audience: WISHLIST, issuer: ISSUER, subject: newSubject(), idempotencyKey: 'again' };
     assert.equal((await membership.call('action', 'resolveSignIn', signIn)).code, BAD_INPUT);
     assert.equal((await membership.call('action', 'useSignInCode', { ...signIn, code: 'x' })).code, BAD_INPUT);
@@ -209,6 +223,8 @@ describe('what the owner changes', () => {
     const taken = await membership.call('owner', 'changeServiceAudience', { id: service.id, audience: WISHLIST });
     assert.equal(taken.error.service.id, s.wishlist.id);
     assert.equal(refusal(await membership.call('owner', 'addService', { name: 'Twin', audience: WISHLIST })), 'AudienceTaken');
+    assert.equal((await s.owner('renameService', { id: service.id, name: 'New' })).service.name, 'New');
+    assert.equal((await s.owner('service', { id: service.id })).name, 'New');
   });
 });
 
