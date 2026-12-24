@@ -129,7 +129,7 @@ schema.Mutation.addPersonByAddress:
 schema.Mutation.createInviteCode:
   origin: own
   added: >-
-    a repeat replaces the waiting code, so that it can be idempotent and no key table row ever holds the code
+    replacedInvite; a repeat replaces the waiting code, so that it can be idempotent and no key table row ever holds the code
 schema.Mutation.withdrawInvite:
   origin: own
   added: >-

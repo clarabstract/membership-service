@@ -36,8 +36,9 @@ properties:
       when: always
   verified-address:
     meaning: >
-      the last address the provider vouched for, in lower case; only
-      information, which lets nobody in
+      the last address the provider vouched for, in the form
+      addresses are compared in; only information, which lets nobody
+      in
     type: short-text
     required: true
     set-by: system

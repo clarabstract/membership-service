@@ -613,7 +613,10 @@ type Mutation {
   Google account that has it, within 30 days, to a service this
   opens. It sends no email. If that Google account is somebody's way
   to sign in already, that person gets what this opens. It never
-  becomes another way to sign in to an account that exists.
+  becomes another way to sign in to an account that exists, and it
+  never lets a person back in who is in no tenancy group: that takes
+  `addMember`. It is withdrawn when somebody gets in another way and
+  the address becomes theirs.
 
   Refused when an invite for the same address still waits: withdraw
   that one first. Refused too when the address is some person's, a
@@ -666,10 +669,11 @@ type Mutation {
 
   A code that still waits, made out to the same `intendedFor` for the
   same services and tenancy group, is withdrawn, whatever the roles.
-  So sending this twice leaves only the last code working, and two
-  people who go by the same name need a different `intendedFor` each.
-  It takes no idempotency key, because the code would be kept with
-  the key.
+  The answer's `replacedInvite` is that one, or null when there was
+  none. So sending this twice leaves only the last code working, and
+  two people who go by the same name need a different `intendedFor`
+  each. It takes no idempotency key, because the code would be kept
+  with the key.
 
   `services` are the ones it opens, at least one and none twice, each
   with the person's role there. The person joins `tenancyGroup`.
@@ -1005,9 +1009,9 @@ type Mutation {
   sign-in that belongs to nobody becomes a new person, never another
   way in to someone else's account. The person joins the tenancy
   group and may use the services the invite opens. Someone who may
-  use one of them already keeps their role there. If that doesn't
-  open the service signed in to, nothing changes and the invite still
-  waits.
+  use one of them already keeps their role there. It isn't used for a
+  person who is in no tenancy group. If that doesn't open the service
+  signed in to, nothing changes and the invite still waits.
 
   A sign-in that belongs to nobody and comes without `verifiedEmail`
   gets `VerifiedAddressNeeded`, before anything else is looked at.
@@ -1025,12 +1029,15 @@ type Mutation {
   `email` is given only when it is a Google sign-in and Google says
   the address is verified. `verifiedEmail` is an address that any
   provider says is verified. Leave out what isn't so. An address that
-  isn't in the form of one counts as left out. Addresses are compared
-  in lower case and otherwise exactly.
+  isn't in the form of one counts as left out. Two addresses are the
+  same when they differ only in capitals, how a character is
+  composed, how the domain is written ("bücher.example" or its ASCII
+  form) or a dot at its end. Dots and plus tags before the @ count.
 
-  `verifiedEmail` becomes the person's when it is nobody's. When it
-  is another person's, a sign-in that is known still gets in, and the
-  address stays where it is.
+  `verifiedEmail` becomes the person's when it is nobody's, and an
+  invite that waits for it is withdrawn. When it is another person's,
+  a sign-in that is known still gets in, and the address stays where
+  it is.
   """
   resolveSignIn(
     audience: String!
@@ -1053,6 +1060,8 @@ type Mutation {
       ]
       enforces: [
         "entities.person.rules.vouched-address"
+        "entities.invite.rules.address-ends-waiting"
+        "entities.invite.rules.readmits-nobody"
         "entities.sign-in-method.identity"
         "entities.person.rules.invited-only"
         "entities.person.rules.invitation-kept"
@@ -1107,12 +1116,15 @@ type Mutation {
   `email` is given only when it is a Google sign-in and Google says
   the address is verified. `verifiedEmail` is an address that any
   provider says is verified. Leave out what isn't so. An address that
-  isn't in the form of one counts as left out. Addresses are compared
-  in lower case and otherwise exactly.
+  isn't in the form of one counts as left out. Two addresses are the
+  same when they differ only in capitals, how a character is
+  composed, how the domain is written ("bücher.example" or its ASCII
+  form) or a dot at its end. Dots and plus tags before the @ count.
 
-  `verifiedEmail` becomes the person's when it is nobody's. When it
-  is another person's, a sign-in that is known still gets in, and the
-  address stays where it is.
+  `verifiedEmail` becomes the person's when it is nobody's, and an
+  invite that waits for it is withdrawn. When it is another person's,
+  a sign-in that is known still gets in, and the address stays where
+  it is.
   """
   useSignInCode(
     audience: String!
@@ -1138,6 +1150,8 @@ type Mutation {
       ]
       enforces: [
         "entities.person.rules.vouched-address"
+        "entities.invite.rules.address-ends-waiting"
+        "entities.invite.rules.readmits-nobody"
         "entities.sign-in-method.identity"
         "entities.person.rules.invited-only"
         "entities.person.rules.invitation-kept"
@@ -1209,6 +1223,8 @@ union AddPersonByAddressError =
 
 type CreateInviteCodePayload {
   invite: Invite
+  """The code this one took the place of, now withdrawn."""
+  replacedInvite: Invite
   """Shown here and never again."""
   code: String
   errors: [CreateInviteCodeError!]!

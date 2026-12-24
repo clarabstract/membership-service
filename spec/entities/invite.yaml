@@ -9,9 +9,9 @@ synonyms: [invite code, awaited address]
 identity:
   same-when: >
     Two waiting invites by address are the same when the address is
-    the same once white space at either end is taken off and capitals
-    are ignored: "Ann@Example.org " and "ann@example.org". An invite
-    that no longer waits doesn't count.
+    the same, as {entities.person.definitions.addresses} says:
+    "Ann@Example.org " and "ann@example.org". An invite that no
+    longer waits doesn't count.
 
     Two waiting invites by code are the same when
     {properties.intended-for}, {properties.tenancy-group} and
@@ -24,8 +24,9 @@ label: "{properties.intended-for}"
 properties:
   intended-for:
     meaning: >
-      for an invite by address, the address, in lower case; for a
-      code, the maker's own words for who gets it
+      for an invite by address, the address, in the form addresses
+      are compared in; for a code, the maker's own words for who gets
+      it
     type: short-text
     required: true
     changeable: false
@@ -85,7 +86,9 @@ lifecycles:
     states:
       waiting: nobody has used it, and it still works
       used: it let someone in, and works for nobody else
-      withdrawn: the owner ended it before anyone used it
+      withdrawn: >
+        ended before anyone used it, by the owner or because its
+        address became somebody's
       lapsed: its time ran out before anyone used it
     transitions:
       accept-address:
@@ -114,6 +117,22 @@ lifecycles:
     serves:
       - framework-runtime:requirements.memberships.invited-people-only
 rules:
+  address-ends-waiting:
+    rule: >
+      When an address becomes some person's, the invite that waits
+      for it is withdrawn at the same moment, because it could make
+      nobody a person any more.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
+  readmits-nobody:
+    rule: >
+      An invite by address is never used for a person who is in no
+      tenancy group. Only the owner puts them back in one, or an
+      invite by code that they are given.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
   group-known:
     rule: >
       The maker may leave {properties.tenancy-group} out only while

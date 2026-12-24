@@ -139,8 +139,14 @@ definitions:
     kind: measure
     definition: >
       Every address that a provider vouched for when the person
-      signed in and that was nobody else's, in lower case. Compared
-      exactly, dots and plus signs included.
+      signed in and that was nobody else's, in the form addresses
+      are compared in. Two are the same when they are the same
+      character for character once white space at either end is taken
+      off, capitals are lower case, characters are in Unicode's form
+      NFC, and the domain is in its ASCII form with no dot at its
+      end: "Ann@Bücher.example." and "ann@xn--bcher-kva.example".
+      Dots and plus tags before the @ count: "a.nn@example.org" and
+      "ann+x@example.org" are other addresses than "ann@example.org".
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in
 history:
