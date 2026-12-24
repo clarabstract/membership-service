@@ -1,0 +1,29 @@
+import { createHash, randomBytes } from 'node:crypto';
+
+/** Crockford's base32: no I, L, O or U. */
+const DIGITS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const LENGTH = 16;
+
+/** A new code of 80 random bits, in the form it is shown in: `7K3M-Q0ZT-9XWB-4H2D`. */
+export function newCode(): string {
+  let bits = BigInt(`0x${randomBytes(10).toString('hex')}`);
+  let digits = '';
+  for (let i = 0; i < LENGTH; i++) {
+    digits = DIGITS[Number(bits & 31n)] + digits;
+    bits >>= 5n;
+  }
+  return digits.match(/.{4}/g)!.join('-');
+}
+
+/**
+ * What the database keeps of a code, or undefined when what was typed has
+ * the form of no code. A plain hash is enough: nobody can try 2^80 codes.
+ *
+ * @spec(entities.invite.rules.code-kept-as-hash)
+ * @spec(entities.account-code.rules.kept-as-hash)
+ */
+export function codeHash(typed: string): Buffer | undefined {
+  const code = typed.replace(/[\s\p{Pd}]/gu, '').toUpperCase().replaceAll('O', '0').replace(/[IL]/g, '1');
+  if (code.length !== LENGTH || [...code].some((digit) => !DIGITS.includes(digit))) return undefined;
+  return createHash('sha256').update(code).digest();
+}
