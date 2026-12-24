@@ -1,0 +1,2 @@
+# The deploy refuses an applied migration whose bytes changed, line endings included.
+* text=auto eol=lf

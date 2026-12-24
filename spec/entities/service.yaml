@@ -1,0 +1,27 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: service
+description: >
+  One service that asks who its callers are, and that people can be
+  let into.
+identity:
+  same-when: >
+    Two services are the same when their {properties.audience} is the
+    same, character for character.
+  referred-to-as: >
+    By name: "Wishlist".
+label: "{properties.name}"
+properties:
+  name:
+    type: short-text
+    required: true
+    changeable: false
+    limits:
+      format: as {entities.tenancy-group.properties.name}
+  audience:
+    meaning: >
+      the audience its tokens are issued for, such as
+      "https://wishlist.example.org/mcp"
+    type: short-text
+    required: true
+    limits:
+      format: 1 to 500 characters, none of them white space

@@ -1,0 +1,130 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: person
+description: >
+  Someone the owner let in: one account, which is who they are to
+  every service. Its ID is the user ID in each of them. A person has
+  one or more ways to sign in. They are never deleted: removing one
+  ends their memberships and their access to services, and keeps the
+  account, its addresses and who invited them.
+synonyms: [account]
+identity:
+  same-when: >
+    Two sign-ins are the same person exactly when each is a
+    {entities.sign-in-method} of that person. A matching email
+    address never makes them so by itself. Two people may go by the
+    same name.
+  referred-to-as: >
+    By name: "Rook from work" or "ann@example.org".
+  serves:
+    - framework-runtime:requirements.memberships.one-sign-in
+    - framework-runtime:requirements.memberships.several-ways-to-sign-in
+label: "{properties.name}"
+properties:
+  name:
+    meaning: >
+      the name they go by: at first the invite's
+      {entities.invite.properties.intended-for}, until the owner
+      gives another; only text for people
+    type: short-text
+    required: true
+    limits:
+      format: >
+        as {entities.tenancy-group.properties.name}, though one that
+        began as an address may be longer
+    sensitivity: personal
+    sensitivity-category: name or contact
+    untrusted: true
+  default-tenancy-group:
+    meaning: >
+      the tenancy group they work in when they name none; empty
+      exactly when they are in no tenancy group
+    type: entities.tenancy-group
+    set-by: system
+  invite:
+    meaning: the code or address that let them in at first
+    type: entities.invite
+    required: true
+    set-by: system
+    changeable: false
+  invited-by:
+    meaning: >
+      who made that invite: the owner directly, or the person in
+      {properties.invited-by-person}
+    type: one-of
+    values: [owner, person]
+    required: true
+    set-by: system
+    changeable: false
+  invited-by-person:
+    meaning: >
+      the person who invited them; empty exactly when
+      {properties.invited-by} is the owner
+    type: entities.person
+    set-by: system
+    changeable: false
+  joined-at:
+    meaning: when the invite let them in and this account was made
+    type: date-time
+    required: true
+    set-by: system
+    changeable: false
+rules:
+  invited-only:
+    rule: >
+      A sign-in is let into a service only when it is an active
+      {entities.sign-in-method} of a person who is in at least one
+      tenancy group and may use that service. A person is made only
+      by an invite that opens the service signed in to.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
+      - framework-runtime:requirements.memberships.current-groups-in-token
+  default-is-own:
+    rule: >
+      {properties.default-tenancy-group} is a tenancy group the
+      person is a member of. When they leave it, the one they joined
+      first among those that remain takes its place.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.current-groups-in-token
+      - framework-runtime:requirements.memberships.owner-manages
+  keeps-a-way-in:
+    rule: >
+      A person always has at least one active
+      {entities.sign-in-method}.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+  own-addresses:
+    rule: >
+      No two people have the same address among their
+      {definitions.addresses}, even when both sign in at the same
+      moment. An address stays its person's when their sign-in brings
+      another one later, and when they are removed.
+    scope: records
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+  invitation-kept:
+    rule: >
+      {properties.invite}, {properties.invited-by},
+      {properties.invited-by-person} and {properties.joined-at} are
+      written together with the person, and never change or go away
+      afterwards, whatever happens to the invite, the person or the
+      one who invited them.
+    serves:
+      - framework-runtime:requirements.memberships.invited-by
+definitions:
+  addresses:
+    kind: measure
+    definition: >
+      Every address that a provider vouched for when the person
+      signed in and that was nobody else's, in lower case. Compared
+      exactly, dots and plus signs included.
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+history:
+  retention: >
+    for as long as the membership service runs, also once the person
+    is removed, so that who let whom in can always be followed
+  erasure: anonymize
+  erasure-properties: [properties.name]

@@ -1,0 +1,37 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: tenancy-group
+description: >
+  People who share what they keep in the owner's services. Its ID is
+  the tenant ID those services work under, the same in each of them.
+identity:
+  same-when: >
+    Never by name: two tenancy groups may both be called "Home". Each
+    one made is a tenancy group of its own.
+  judgement: >
+    The owner tells two of the same name apart by who is in them, and
+    renames one that is confusing.
+  referred-to-as: >
+    By name: "Home".
+label: "{properties.name}"
+properties:
+  name:
+    meaning: >
+      what people call it; only text for people, which decides
+      nothing
+    type: short-text
+    required: true
+    limits:
+      format: >
+        1 to 64 characters, counted as Unicode code points, once it
+        is in Unicode's form NFC and white space at either end is
+        taken off, which is how it is saved. It has no line break or
+        control character, no text-direction mark or override, and no
+        other invisible character apart from the joiners and
+        variation selectors that some writing systems and emoji need.
+        At least one character is visible. A name that breaks this is
+        refused as bad input.
+    sensitivity: personal
+    sensitivity-category: name
+    untrusted: true
+history:
+  retention: for as long as the membership service runs

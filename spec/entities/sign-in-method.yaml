@@ -1,0 +1,98 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: sign-in-method
+description: >
+  One way a person signs in, such as with their Google account or
+  with an email address and a password. It is taken off by ending it,
+  and never deleted.
+identity:
+  same-when: >
+    Two are the same when both {properties.issuer} and
+    {properties.subject} are the same, character for character, even
+    at the same moment and also when one has ended. So a sign-in
+    belongs to one person at most, for good.
+  referred-to-as: >
+    By the issuer's ID for it: "google-oauth2|1059".
+  serves:
+    - framework-runtime:requirements.memberships.one-sign-in
+    - framework-runtime:requirements.memberships.several-ways-to-sign-in
+label: "{properties.subject}"
+properties:
+  person:
+    type: entities.person
+    required: true
+    set-by: system
+    changeable: false
+  provider:
+    meaning: >
+      which kind of account it is, as the issuer names it, such as
+      "google-oauth2" or "auth0"
+    type: short-text
+    set-by: calculated
+    calculated:
+      rule: >
+        the part of {properties.subject} before its first "|"; empty
+        when it has none
+      when: always
+  verified-address:
+    meaning: >
+      the last address the provider vouched for, in lower case; only
+      information, which lets nobody in
+    type: short-text
+    set-by: system
+    sensitivity: personal
+    sensitivity-category: contact
+    untrusted: true
+  issuer:
+    meaning: the token issuer that vouches for the sign-in
+    type: short-text
+    required: true
+    changeable: false
+  subject:
+    meaning: the issuer's own ID for the sign-in
+    type: short-text
+    required: true
+    changeable: false
+    sensitivity: personal
+    sensitivity-category: account identifier
+  added-at:
+    type: date-time
+    required: true
+    set-by: system
+    changeable: false
+  status:
+    type: lifecycles.status
+lifecycles:
+  status:
+    starts: states.active
+    states:
+      active: signing in this way is signing in as the person
+      ended: >
+        taken off the account; it gets nobody in, and never becomes
+        another person's
+    transitions:
+      end:
+        from: [states.active, states.ended]
+        to: states.ended
+        serves:
+          - framework-runtime:requirements.memberships.several-ways-to-sign-in
+      put-back:
+        from: states.ended
+        to: states.active
+        serves:
+          - framework-runtime:requirements.memberships.several-ways-to-sign-in
+rules:
+  linked-on-purpose:
+    rule: >
+      A sign-in joins an account that exists only by an
+      {entities.account-code} for it, or when the person has just
+      signed in to that account too and both have the same verified
+      address. An address alone never does it.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+history:
+  retention: for as long as the membership service runs
+  erasure: anonymize
+  erasure-properties:
+    - properties.subject
+    - properties.verified-address

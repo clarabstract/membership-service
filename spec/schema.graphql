@@ -1,0 +1,1304 @@
+# format: https://github.com/clarabstract/spec-component/blob/v0.5/references/operation-spec-format.md
+
+"""
+Keeps who belongs to which tenancy group and may use which service:
+the groups and their names, the people in them and how each signs
+in, the services people can be let into, and the invites that let
+them in. A tenancy group is a set of people who share what they keep
+in the owner's services; its ID is the tenant ID there. Every person
+has one ID, the same in every service.
+
+It does not check who someone is, issue tokens, know what roles
+other services have, or send email. Only its owner and the
+membership Action may call it.
+"""
+schema
+  @spec(
+    serves: [
+      "framework-runtime:requirements.memberships.owner-manages"
+      "framework-runtime:requirements.memberships.invited-people-only"
+      "framework-runtime:requirements.memberships.current-groups-in-token"
+    ]
+  ) {
+  query: Query
+  mutation: Mutation
+}
+
+enum Role {
+  """
+  Anyone else signed in. No operation allows it; it is here because
+  the deployment setup asks every service for it.
+  """
+  CHAT
+  """The membership Action's credential."""
+  SCRIPT
+  """The owner, signed in on the admin page."""
+  OWNER
+}
+
+enum MembershipRole
+  @spec(path: "entities.membership.properties.role") {
+  ADMIN
+  MEMBER
+}
+
+enum PersonInvitedBy
+  @spec(path: "entities.person.properties.invited-by") {
+  OWNER
+  PERSON
+}
+
+enum InviteMadeBy
+  @spec(path: "entities.invite.properties.made-by") {
+  OWNER
+  PERSON
+}
+
+enum InviteWayIn
+  @spec(path: "entities.invite.properties.way-in") {
+  ADDRESS
+  CODE
+}
+
+enum InviteStatus
+  @spec(path: "entities.invite.lifecycles.status") {
+  WAITING
+  USED
+  WITHDRAWN
+  LAPSED
+}
+
+enum AccountCodeStatus
+  @spec(path: "entities.account-code.lifecycles.status") {
+  WAITING
+  USED
+  WITHDRAWN
+  LAPSED
+}
+
+enum SignInMethodStatus
+  @spec(path: "entities.sign-in-method.lifecycles.status") {
+  ACTIVE
+  ENDED
+}
+
+type Service @spec(path: "entities.service") {
+  id: ID!
+  name: String!
+  audience: String!
+}
+
+type TenancyGroup @spec(path: "entities.tenancy-group") {
+  id: ID!
+  name: String!
+}
+
+type Person @spec(path: "entities.person") {
+  id: ID!
+  name: String!
+  defaultTenancyGroup: TenancyGroup
+  invitedBy: PersonInvitedBy!
+  invitedByPerson: Person
+  invite: Invite!
+  joinedAt: DateTime!
+  addresses: [String!]!
+    @spec(path: "entities.person.definitions.addresses")
+}
+
+type SignInMethod @spec(path: "entities.sign-in-method") {
+  id: ID!
+  person: Person!
+  provider: String
+  verifiedAddress: String
+  addedAt: DateTime!
+  status: SignInMethodStatus!
+  issuer: String!
+  subject: String!
+}
+
+type Membership @spec(path: "entities.membership") {
+  id: ID!
+  person: Person!
+  tenancyGroup: TenancyGroup!
+  role: MembershipRole!
+}
+
+type ServiceAccess @spec(path: "entities.service-access") {
+  id: ID!
+  person: Person!
+  service: Service!
+}
+
+type Invite @spec(path: "entities.invite") {
+  id: ID!
+  intendedFor: String!
+  wayIn: InviteWayIn!
+  status: InviteStatus!
+  services: [Service!]!
+    @spec(path: "entities.invite.definitions.services-opened")
+  tenancyGroup: TenancyGroup!
+  role: MembershipRole!
+  madeBy: InviteMadeBy!
+  madeByPerson: Person
+  madeAt: DateTime!
+  lapsesAt: DateTime!
+}
+
+type AccountCode @spec(path: "entities.account-code") {
+  id: ID!
+  person: Person!
+  status: AccountCodeStatus!
+  madeAt: DateTime!
+  lapsesAt: DateTime!
+}
+
+"""
+Who a sign-in is: `userId` is the person, and `tenancyGroups` are
+those they work in through the service signed in to, at least one.
+"""
+type SignIn @spec(path: "sign-in-answer:value-types.sign-in") {
+  userId: ID!
+  defaultTenancyGroupId: ID!
+  tenancyGroups: [SignInTenancyGroup!]!
+}
+
+type SignInTenancyGroup
+  @spec(path: "sign-in-answer:value-types.sign-in-tenancy-group") {
+  tenancyGroupId: ID!
+  name: String!
+  role: MembershipRole!
+}
+
+type ServicePage {
+  items: [Service!]!
+  next: Cursor
+}
+
+type TenancyGroupPage {
+  items: [TenancyGroup!]!
+  next: Cursor
+}
+
+type PersonPage {
+  items: [Person!]!
+  next: Cursor
+}
+
+type SignInMethodPage {
+  items: [SignInMethod!]!
+  next: Cursor
+}
+
+type MembershipPage {
+  items: [Membership!]!
+  next: Cursor
+}
+
+type ServiceAccessPage {
+  items: [ServiceAccess!]!
+  next: Cursor
+}
+
+type InvitePage {
+  items: [Invite!]!
+  next: Cursor
+}
+
+type AccountCodePage {
+  items: [AccountCode!]!
+  next: Cursor
+}
+
+type Query {
+  """
+  One service, or null when there is none with this ID.
+  """
+  service(id: ID!): Service
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  Lists the services people can be let into, in the order they were
+  made, a page at a time. A page holds at most 100, or at most
+  `first` if that is fewer. To get them all, pass each page's `next`
+  as `after` until `next` is null. A `first` below 1 is bad input,
+  and so is an `after` that isn't in the form of a `next`.
+  """
+  services(first: Int, after: Cursor): ServicePage!
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  One tenancy group, or null when there is none with this ID.
+  """
+  tenancyGroup(id: ID!): TenancyGroup
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.named-groups"
+      ]
+    )
+
+  """
+  Lists the tenancy groups, in the order they were made, a page at a
+  time. A page holds at most 100, or at most `first` if that is
+  fewer. To get them all, pass each page's `next` as `after` until
+  `next` is null. A `first` below 1 is bad input, and so is an
+  `after` that isn't in the form of a `next`.
+  """
+  tenancyGroups(
+    first: Int
+    after: Cursor
+  ): TenancyGroupPage!
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.named-groups"
+      ]
+    )
+
+  """
+  One person, with who invited them, by which invite and when, or
+  null when there is none with this ID.
+  """
+  person(id: ID!): Person
+    @allow(roles: [OWNER])
+    @spec(
+      applies: [
+        "entities.person.definitions.addresses"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.invited-by"
+      ]
+    )
+
+  """
+  Lists people, removed ones included, in the order they were made, a
+  page at a time. A page holds at most 100, or at most `first` if
+  that is fewer. To get them all, pass each page's `next` as `after`
+  until `next` is null. A `first` below 1 is bad input, and so is an
+  `after` that isn't in the form of a `next`.
+
+  With `invitedByPerson`, only those whom that person invited, one
+  level down. With `invitedByOwner` true, only those the owner
+  invited directly. Both together is bad input.
+  """
+  people(
+    invitedByPerson: ID
+    invitedByOwner: Boolean
+    first: Int
+    after: Cursor
+  ): PersonPage!
+    @allow(roles: [OWNER])
+    @spec(
+      applies: [
+        "entities.person.definitions.addresses"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.invited-by"
+      ]
+    )
+
+  """
+  One way of signing in, or null when there is none with this ID.
+  """
+  signInMethod(id: ID!): SignInMethod
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  Lists ways of signing in, ended ones included, in the order they
+  were made, a page at a time. A page holds at most 100, or at most
+  `first` if that is fewer. To get them all, pass each page's `next`
+  as `after` until `next` is null. A `first` below 1 is bad input,
+  and so is an `after` that isn't in the form of a `next`.
+
+  With `person`, only that person's.
+  """
+  signInMethods(
+    person: ID
+    first: Int
+    after: Cursor
+  ): SignInMethodPage!
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  One membership, or null when there is none with this ID.
+  """
+  membership(id: ID!): Membership
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  Lists who belongs to which tenancy group, in the order they were
+  made, a page at a time. A page holds at most 100, or at most
+  `first` if that is fewer. To get them all, pass each page's `next`
+  as `after` until `next` is null. A `first` below 1 is bad input,
+  and so is an `after` that isn't in the form of a `next`.
+
+  With `person` or `tenancyGroup`, only that person's or tenancy
+  group's.
+  """
+  memberships(
+    person: ID
+    tenancyGroup: ID
+    first: Int
+    after: Cursor
+  ): MembershipPage!
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  One person's access to one service, or null when there is none with
+  this ID.
+  """
+  serviceAccess(id: ID!): ServiceAccess
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  Lists who may use which service, in the order they were made, a
+  page at a time. A page holds at most 100, or at most `first` if
+  that is fewer. To get them all, pass each page's `next` as `after`
+  until `next` is null. A `first` below 1 is bad input, and so is an
+  `after` that isn't in the form of a `next`.
+
+  With `person` or `service`, only that person's or service's. A
+  person with access but no tenancy group can't use the service.
+  """
+  serviceAccesses(
+    person: ID
+    service: ID
+    first: Int
+    after: Cursor
+  ): ServiceAccessPage!
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  One invite, never with its code, or null when there is none with
+  this ID.
+  """
+  invite(id: ID!): Invite
+    @allow(roles: [OWNER])
+    @spec(
+      applies: [
+        "entities.invite.definitions.services-opened"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.invited-by"
+      ]
+    )
+
+  """
+  Lists invites, by code and by address, and never with a code, in
+  the order they were made, a page at a time. A page holds at most
+  100, or at most `first` if that is fewer. To get them all, pass
+  each page's `next` as `after` until `next` is null. A `first` below
+  1 is bad input, and so is an `after` that isn't in the form of a
+  `next`.
+
+  With `status`, only those with that status now.
+  """
+  invites(
+    status: InviteStatus
+    first: Int
+    after: Cursor
+  ): InvitePage!
+    @allow(roles: [OWNER])
+    @spec(
+      applies: [
+        "entities.invite.definitions.services-opened"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.invited-by"
+      ]
+    )
+
+  """
+  One account code, never with the code itself, or null when there is
+  none with this ID.
+  """
+  accountCode(id: ID!): AccountCode
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  Lists account codes, never with the codes themselves, in the order
+  they were made, a page at a time. A page holds at most 100, or at
+  most `first` if that is fewer. To get them all, pass each page's
+  `next` as `after` until `next` is null. A `first` below 1 is bad
+  input, and so is an `after` that isn't in the form of a `next`.
+
+  With `person`, only those for that person's account. With `status`,
+  only those with that status now.
+  """
+  accountCodes(
+    person: ID
+    status: AccountCodeStatus
+    first: Int
+    after: Cursor
+  ): AccountCodePage!
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+}
+
+type Mutation {
+  """
+  Adds a service that people can then be let into. It lets nobody in
+  by itself. Refused when a service has the same audience. A name or
+  an audience that breaks its format is bad input.
+  """
+  addService(
+    name: String!
+    audience: String!
+  ): AddServicePayload!
+    @effect(kind: WRITE)
+    @allow(roles: [OWNER])
+    @spec(
+      creates: [
+        "entities.service"
+      ]
+      enforces: [
+        "entities.service.identity"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  Gives a service another audience, for when its address changes.
+  Everyone who may use the service still may.
+  """
+  changeServiceAudience(
+    id: ID!
+    audience: String!
+      @spec(path: "entities.service.properties.audience")
+  ): ChangeServiceAudiencePayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      changes: [
+        "entities.service.properties.audience"
+      ]
+      enforces: [
+        "entities.service.identity"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  Makes a tenancy group with nobody in it. Two may have the same
+  name. A name that breaks its format is bad input.
+  """
+  createTenancyGroup(name: String!): CreateTenancyGroupPayload!
+    @effect(kind: WRITE)
+    @allow(roles: [OWNER])
+    @spec(
+      creates: [
+        "entities.tenancy-group"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.named-groups"
+      ]
+    )
+
+  """
+  Gives a tenancy group another name. A name that breaks its format
+  is bad input.
+  """
+  renameTenancyGroup(
+    id: ID!
+    name: String!
+      @spec(path: "entities.tenancy-group.properties.name")
+  ): RenameTenancyGroupPayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      changes: [
+        "entities.tenancy-group.properties.name"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.named-groups"
+      ]
+    )
+
+  """
+  Lets someone in by Google address: whoever first signs in with a
+  Google account that has it, within 30 days, to a service this
+  opens. It sends no email. If that Google account is somebody's way
+  to sign in already, that person gets what this opens. It never
+  becomes another way to sign in to an account that exists. Refused
+  when an invite for the same address still waits: withdraw that one
+  first.
+
+  `services` are the ones it opens, at least one. The person joins
+  `tenancyGroup`. Leave it out when there is only one tenancy group;
+  with none or several that is refused. No service, or a value that
+  breaks its format, is bad input.
+  """
+  addPersonByAddress(
+    address: String!
+    services: [ID!]!
+    tenancyGroup: ID
+    role: MembershipRole! = MEMBER
+  ): AddPersonByAddressPayload!
+    @effect(kind: WRITE)
+    @allow(roles: [OWNER])
+    @spec(
+      creates: [
+        "entities.invite"
+      ]
+      enforces: [
+        "entities.invite.identity"
+        "entities.invite.rules.group-known"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.invited-people-only"
+        "framework-runtime:requirements.memberships.invited-by"
+      ]
+    )
+
+  """
+  Makes an invite code that lets one person in, whichever way they
+  sign in, within 30 days. `intendedFor` is who gets it, in your own
+  words, such as "Rook from work". The answer's `code` is the only
+  time the code is shown: copy it before leaving the page.
+
+  Sending this twice makes two codes. It takes no idempotency key,
+  because the code would be kept with the key. If an answer is lost,
+  its code is on the list, seen by nobody: withdraw it.
+
+  `services` are the ones it opens, at least one. The person joins
+  `tenancyGroup`. Leave it out when there is only one tenancy group;
+  with none or several that is refused. No service, or a value that
+  breaks its format, is bad input.
+  """
+  createInviteCode(
+    intendedFor: String!
+    services: [ID!]!
+    tenancyGroup: ID
+    role: MembershipRole! = MEMBER
+  ): CreateInviteCodePayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      creates: [
+        "entities.invite"
+      ]
+      enforces: [
+        "entities.invite.rules.code-kept-as-hash"
+        "entities.invite.rules.group-known"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.invited-people-only"
+        "framework-runtime:requirements.memberships.invited-by"
+      ]
+    )
+
+  """
+  Ends a waiting invite at once: its code or address lets nobody in
+  any more. The invite stays on the list, withdrawn.
+  """
+  withdrawInvite(id: ID!): WithdrawInvitePayload!
+    @effect(kind: DESTRUCTIVE)
+    @allow(roles: [OWNER])
+    @spec(
+      performs: [
+        "entities.invite.lifecycles.status.transitions.withdraw"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.invited-people-only"
+      ]
+    )
+
+  """
+  Makes a code that adds one more way to sign in to a person's
+  account, once and within one day. Give it to that person only:
+  whoever types it at their first sign-in gets into this account from
+  then on. The answer's `code` is the only time the code is shown.
+
+  A code for the same person that still waits is withdrawn, so
+  sending this twice leaves only the last code working. It takes no
+  idempotency key, because the code would be kept with the key.
+  """
+  createAccountCode(
+    person: ID!
+  ): CreateAccountCodePayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      creates: [
+        "entities.account-code"
+      ]
+      enforces: [
+        "entities.account-code.identity"
+        "entities.account-code.rules.kept-as-hash"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  Ends a waiting account code at once. It stays on the list,
+  withdrawn.
+  """
+  withdrawAccountCode(
+    id: ID!
+  ): WithdrawAccountCodePayload!
+    @effect(kind: DESTRUCTIVE)
+    @allow(roles: [OWNER])
+    @spec(
+      performs: [
+        "entities.account-code.lifecycles.status.transitions.withdraw"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  Takes a way to sign in off its account: from the next sign-in or
+  renewal it gets nobody in. Refused for the person's last one. It
+  stays on the list, ended, and only an account code for the same
+  person can put it back.
+  """
+  endSignInMethod(id: ID!): EndSignInMethodPayload!
+    @effect(kind: DESTRUCTIVE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      performs: [
+        "entities.sign-in-method.lifecycles.status.transitions.end"
+      ]
+      enforces: [
+        "entities.person.rules.keeps-a-way-in"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  Gives a person another name to go by. A name that breaks its format
+  is bad input.
+  """
+  renamePerson(
+    id: ID!
+    name: String!
+      @spec(path: "entities.person.properties.name")
+  ): RenamePersonPayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      changes: [
+        "entities.person.properties.name"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  Makes a member an admin of their tenancy group, or an admin a
+  member. A tenancy group may be left with no admin.
+  """
+  changeMemberRole(
+    id: ID!
+    role: MembershipRole!
+      @spec(path: "entities.membership.properties.role")
+  ): ChangeMemberRolePayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      changes: [
+        "entities.membership.properties.role"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
+      ]
+    )
+
+  """
+  Takes a person out of a tenancy group. If it was their default, the
+  one they joined first among the rest becomes it. Out of their last
+  one, they can't use any service until a new invite lets them in.
+  """
+  removeMember(id: ID!): RemoveMemberPayload!
+    @effect(kind: DESTRUCTIVE)
+    @allow(roles: [OWNER])
+    @spec(
+      removes: [
+        "entities.membership"
+      ]
+      changes: [
+        "entities.person.properties.default-tenancy-group"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
+      ]
+    )
+
+  """
+  Lets a person use one more service, with the tenancy groups they
+  already have. When they may use it already, nothing changes.
+  """
+  allowService(
+    person: ID!
+    service: ID!
+  ): AllowServicePayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      creates: [
+        "entities.service-access"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.one-sign-in"
+      ]
+    )
+
+  """
+  Stops a person using one service, from the next time their token
+  for it is renewed. Their other services are left as they are.
+  """
+  removeServiceAccess(
+    id: ID!
+  ): RemoveServiceAccessPayload!
+    @effect(kind: DESTRUCTIVE)
+    @allow(roles: [OWNER])
+    @spec(
+      removes: [
+        "entities.service-access"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
+      ]
+    )
+
+  """
+  Takes a person out of every tenancy group and every service at
+  once. The person stays on the list, with who invited them, and so
+  do the people they invited. Let in again later, they are this same
+  person. An invite that still waits isn't ended by this.
+  """
+  removePerson(id: ID!): RemovePersonPayload!
+    @effect(kind: DESTRUCTIVE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      removes: [
+        "entities.membership"
+        "entities.service-access"
+      ]
+      changes: [
+        "entities.person.properties.default-tenancy-group"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.invited-by"
+      ]
+    )
+
+  """
+  Says who a sign-in to a service is and which tenancy groups they
+  work in there, as things are at this moment. For the membership
+  Action only.
+
+  When an invite by address waits for `email`, it is used first. A
+  sign-in that belongs to nobody becomes a new person, never another
+  way in to someone else's account. The person joins the tenancy
+  group and may use the services the invite opens. Someone who is in
+  the tenancy group already keeps their role. If that doesn't open
+  the service signed in to, nothing changes and the invite still
+  waits.
+
+  A sign-in that belongs to nobody but has an address that is some
+  person's never becomes a new person: it gets `InviteNeeded`. So
+  does a way to sign in that was taken off an account, whatever waits
+  for `email`.
+
+  `audience` is the audience of the service signed in to. `issuer`
+  and `subject` are the token's `iss` and the issuer's own ID for the
+  sign-in. One that is empty or over 500 characters is bad input.
+
+  `email` is given only when it is a Google sign-in and Google says
+  the address is verified. `verifiedEmail` is an address that any
+  provider says is verified. Leave out what isn't so. An address that
+  isn't in the form of one counts as left out. Addresses are compared
+  in lower case and otherwise exactly.
+
+  `verifiedEmail` becomes the person's when it is nobody's. When it
+  is another person's, a sign-in that is known still gets in, and the
+  address stays where it is.
+  """
+  resolveSignIn(
+    audience: String!
+    issuer: String!
+    subject: String!
+    email: String
+    verifiedEmail: String
+  ): ResolveSignInPayload!
+    @effect(kind: DESTRUCTIVE, idempotent: true)
+    @allow(roles: [SCRIPT])
+    @spec(
+      creates: [
+        "entities.person"
+        "entities.sign-in-method"
+        "entities.membership"
+        "entities.service-access"
+      ]
+      performs: [
+        "entities.invite.lifecycles.status.transitions.accept-address"
+      ]
+      enforces: [
+        "entities.sign-in-method.identity"
+        "entities.person.rules.invited-only"
+        "entities.person.rules.invitation-kept"
+        "entities.person.rules.own-addresses"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.current-groups-in-token"
+        "framework-runtime:requirements.memberships.invited-people-only"
+        "framework-runtime:requirements.memberships.invited-by"
+        "framework-runtime:requirements.memberships.one-sign-in"
+        "framework-runtime:requirements.memberships.named-groups"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  Lets a sign-in into a service with a code someone typed, an invite
+  code or an account code, and then answers as `resolveSignIn` does.
+  For the membership Action only.
+
+  It first does all that `resolveSignIn` does. If that lets the
+  sign-in in, that is the answer and the code is left unused.
+  Otherwise an invite code is used as an invite by address would be,
+  and an account code makes the sign-in one more way to sign in to
+  its person's account.
+
+  - An account code works only for a sign-in that belongs to nobody
+    or was taken off that same account, and only when `verifiedEmail`
+    isn't another person's.
+  - An invite code never works for a sign-in that was taken off an
+    account. With one that is good, a sign-in that belongs to nobody
+    but has an address that is some person's gets `InviteNeeded`.
+
+  Whenever the sign-in isn't let in, the code still waits. Of two
+  sign-ins using one code at the same moment, one gets in. In `code`,
+  capitals, spaces and hyphens don't matter, O is read as 0, and I
+  and L as 1. A code in any other form is refused like an unknown
+  one.
+
+  `audience` is the audience of the service signed in to. `issuer`
+  and `subject` are the token's `iss` and the issuer's own ID for the
+  sign-in. One that is empty or over 500 characters is bad input.
+
+  `email` is given only when it is a Google sign-in and Google says
+  the address is verified. `verifiedEmail` is an address that any
+  provider says is verified. Leave out what isn't so. An address that
+  isn't in the form of one counts as left out. Addresses are compared
+  in lower case and otherwise exactly.
+
+  `verifiedEmail` becomes the person's when it is nobody's. When it
+  is another person's, a sign-in that is known still gets in, and the
+  address stays where it is.
+  """
+  useSignInCode(
+    audience: String!
+    issuer: String!
+    subject: String!
+    email: String
+    verifiedEmail: String
+    code: String!
+  ): UseSignInCodePayload!
+    @effect(kind: DESTRUCTIVE, idempotent: true)
+    @allow(roles: [SCRIPT])
+    @spec(
+      creates: [
+        "entities.person"
+        "entities.sign-in-method"
+        "entities.membership"
+        "entities.service-access"
+      ]
+      performs: [
+        "entities.invite.lifecycles.status.transitions.use-code"
+        "entities.account-code.lifecycles.status.transitions.use"
+        "entities.sign-in-method.lifecycles.status.transitions.put-back"
+      ]
+      enforces: [
+        "entities.sign-in-method.identity"
+        "entities.person.rules.invited-only"
+        "entities.person.rules.invitation-kept"
+        "entities.person.rules.own-addresses"
+        "entities.account-code.rules.only-a-new-way"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.invited-people-only"
+        "framework-runtime:requirements.memberships.invited-by"
+        "framework-runtime:requirements.memberships.one-sign-in"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  Makes a sign-in one more way to sign in to an account that exists,
+  and then answers as `resolveSignIn` does. For the membership Action
+  only, and only right after the same browser has signed in to
+  `existingSubject` too: this service can't check that.
+
+  `existingSubject` is the other sign-in's ID at the same `issuer`.
+  It has to be an active way to sign in of a person who is in a
+  tenancy group, `verifiedEmail` has to be an address of that person,
+  brought by a way to sign in that is still active, and the new
+  sign-in has to belong to nobody. Anything else is `LinkRefused`.
+  When the sign-in belongs to that person already, nothing changes.
+  If the person can't use the service, the answer is `InviteNeeded`
+  and nothing is linked.
+
+  `audience` is the audience of the service signed in to. `issuer`
+  and `subject` are the token's `iss` and the issuer's own ID for the
+  sign-in. One that is empty or over 500 characters is bad input.
+  """
+  linkSignIn(
+    audience: String!
+    issuer: String!
+    subject: String!
+    verifiedEmail: String!
+    existingSubject: String!
+  ): LinkSignInPayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [SCRIPT])
+    @spec(
+      creates: [
+        "entities.sign-in-method"
+      ]
+      enforces: [
+        "entities.sign-in-method.identity"
+        "entities.sign-in-method.rules.linked-on-purpose"
+        "entities.person.rules.invited-only"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+        "framework-runtime:requirements.memberships.one-sign-in"
+      ]
+    )
+}
+
+type AddServicePayload {
+  service: Service
+  errors: [AddServiceError!]!
+}
+
+union AddServiceError = AudienceTaken
+
+type ChangeServiceAudiencePayload {
+  service: Service
+  errors: [ChangeServiceAudienceError!]!
+}
+
+union ChangeServiceAudienceError = NotFound | AudienceTaken
+
+type CreateTenancyGroupPayload {
+  tenancyGroup: TenancyGroup
+}
+
+type RenameTenancyGroupPayload {
+  tenancyGroup: TenancyGroup
+  errors: [RenameTenancyGroupError!]!
+}
+
+union RenameTenancyGroupError = NotFound
+
+type AddPersonByAddressPayload {
+  invite: Invite
+  errors: [AddPersonByAddressError!]!
+}
+
+union AddPersonByAddressError =
+  | NotFound
+  | TenancyGroupNotNamed
+  | AddressAlreadyWaiting
+
+type CreateInviteCodePayload {
+  invite: Invite
+  """Shown here and never again."""
+  code: String
+  errors: [CreateInviteCodeError!]!
+}
+
+union CreateInviteCodeError = NotFound | TenancyGroupNotNamed
+
+type WithdrawInvitePayload {
+  invite: Invite
+  errors: [WithdrawInviteError!]!
+}
+
+union WithdrawInviteError = NotFound | InviteNotWaiting
+
+type CreateAccountCodePayload {
+  accountCode: AccountCode
+  """Shown here and never again."""
+  code: String
+  errors: [CreateAccountCodeError!]!
+}
+
+union CreateAccountCodeError = NotFound
+
+type WithdrawAccountCodePayload {
+  accountCode: AccountCode
+  errors: [WithdrawAccountCodeError!]!
+}
+
+union WithdrawAccountCodeError =
+  | NotFound
+  | AccountCodeNotWaiting
+
+type EndSignInMethodPayload {
+  signInMethod: SignInMethod
+  errors: [EndSignInMethodError!]!
+}
+
+union EndSignInMethodError = NotFound | LastSignInMethod
+
+type RenamePersonPayload {
+  person: Person
+  errors: [RenamePersonError!]!
+}
+
+union RenamePersonError = NotFound
+
+type ChangeMemberRolePayload {
+  membership: Membership
+  errors: [ChangeMemberRoleError!]!
+}
+
+union ChangeMemberRoleError = NotFound
+
+type RemoveMemberPayload {
+  id: ID
+  errors: [RemoveMemberError!]!
+}
+
+union RemoveMemberError = NotFound
+
+type AllowServicePayload {
+  serviceAccess: ServiceAccess
+  errors: [AllowServiceError!]!
+}
+
+union AllowServiceError = NotFound
+
+type RemoveServiceAccessPayload {
+  id: ID
+  errors: [RemoveServiceAccessError!]!
+}
+
+union RemoveServiceAccessError = NotFound
+
+type RemovePersonPayload {
+  person: Person
+  errors: [RemovePersonError!]!
+}
+
+union RemovePersonError = NotFound
+
+type ResolveSignInPayload {
+  signIn: SignIn
+  errors: [ResolveSignInError!]!
+}
+
+union ResolveSignInError = InviteNeeded
+
+type UseSignInCodePayload {
+  signIn: SignIn
+  errors: [UseSignInCodeError!]!
+}
+
+union UseSignInCodeError = InviteNeeded | CodeRefused
+
+type LinkSignInPayload {
+  signIn: SignIn
+  errors: [LinkSignInError!]!
+}
+
+union LinkSignInError = InviteNeeded | LinkRefused
+
+"""
+A service has this audience already: `service`.
+"""
+type AudienceTaken implements Error
+  @spec(
+    path:
+      "entities.service.identity"
+  ) {
+  message: String!
+  service: Service!
+}
+
+"""
+An invite for this address is still waiting: `invite`.
+"""
+type AddressAlreadyWaiting implements Error
+  @spec(
+    path:
+      "entities.invite.identity"
+  ) {
+  message: String!
+  invite: Invite!
+}
+
+"""
+No tenancy group was named, and there are none or several. The
+message says which.
+"""
+type TenancyGroupNotNamed implements Error
+  @spec(
+    path:
+      "entities.invite.rules.group-known"
+  ) {
+  message: String!
+}
+
+"""
+The invite was used or withdrawn, or has lapsed: `invite`.
+"""
+type InviteNotWaiting implements Error
+  @spec(
+    path:
+      "entities.invite.lifecycles.status.transitions.withdraw"
+  ) {
+  message: String!
+  invite: Invite!
+}
+
+"""
+The code was used or withdrawn, or has lapsed: `accountCode`.
+"""
+type AccountCodeNotWaiting implements Error
+  @spec(
+    path:
+      "entities.account-code.lifecycles.status.transitions.withdraw"
+  ) {
+  message: String!
+  accountCode: AccountCode!
+}
+
+"""
+It is the person's last way to sign in.
+"""
+type LastSignInMethod implements Error
+  @spec(
+    path:
+      "entities.person.rules.keeps-a-way-in"
+  ) {
+  message: String!
+}
+
+"""
+This sign-in can't use this service, and no waiting address lets it
+in. It never says why. `existingAccountProvider` is set only when
+the sign-in belongs to nobody and its `verifiedEmail` is an address
+of a person who is in a tenancy group, brought by a way to sign in
+that is still active: it is that one's provider, such as
+"google-oauth2", so that the person can be offered to sign in with
+it. Otherwise it is null.
+"""
+type InviteNeeded implements Error
+  @spec(
+    path:
+      "entities.person.rules.invited-only"
+  ) {
+  message: String!
+  existingAccountProvider: String
+}
+
+"""
+The code is unknown, used, lapsed, withdrawn, for another service
+or not for this sign-in. It never says which.
+"""
+type CodeRefused implements Error
+  @spec(
+    path:
+      "entities.invite.lifecycles.status.transitions.use-code"
+  ) {
+  message: String!
+}
+
+"""
+The sign-in can't be linked to that account. It never says why.
+"""
+type LinkRefused implements Error
+  @spec(
+    path:
+      "entities.sign-in-method.rules.linked-on-purpose"
+  ) {
+  message: String!
+}

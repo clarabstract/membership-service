@@ -1,0 +1,180 @@
+# Where each item of the spec came from. See the spec-component skill's
+# SKILL.md, "Provenance record". The owner has approved none of it yet.
+# Names, arguments and answers of resolveSignIn, useSignInCode and
+# linkSignIn come from spec/conventions/sign-in-operations.md.
+schema:
+  origin: own
+  added: >-
+    the role OWNER, and that CHAT may do nothing
+entities.tenancy-group:
+  origin: own
+  added: >-
+    the 1 to 64 character format; that the owner tells same names apart; kept for good
+entities.person:
+  origin: own
+  added: >-
+    the name starts as what the invite was made out to; the first-joined group takes over as default; addresses are listed on the person
+entities.sign-in-method:
+  origin: own
+  added: >-
+    the provider is read from the subject; ended ones stay listed and block the same sign-in
+entities.membership:
+  origin: own
+  added: >-
+    nothing beyond the plan but the label
+entities.service:
+  origin: own
+  added: >-
+    an audience is unique, and up to 500 characters without white space
+entities.service-access:
+  origin: own
+  added: >-
+    nothing beyond the plan but the label
+entities.invite:
+  origin: own
+  added: >-
+    codes and awaited addresses are one entity; one waiting invite per address; a code says who it is for
+entities.account-code:
+  origin: own
+  added: >-
+    an entity apart from invites, since it opens an account and no service
+schema.Query.services:
+  origin: own
+  added: >-
+    pages of at most 100
+schema.Query.service:
+  origin: own
+  added: >-
+    read by ID, for the admin page to name links
+schema.Query.tenancyGroup:
+  origin: own
+  added: >-
+    read by ID, for the admin page to name links
+schema.Query.tenancyGroups:
+  origin: own
+  added: >-
+    pages of at most 100
+schema.Query.person:
+  origin: own
+  added: >-
+    read by ID
+schema.Query.people:
+  origin: own
+  added: >-
+    the filters by inviter
+schema.Query.signInMethod:
+  origin: own
+  added: >-
+    read by ID
+schema.Query.signInMethods:
+  origin: own
+  added: >-
+    the filter; ended ones are listed
+schema.Query.membership:
+  origin: own
+  added: >-
+    read by ID
+schema.Query.memberships:
+  origin: own
+  added: >-
+    the filters
+schema.Query.serviceAccess:
+  origin: own
+  added: >-
+    read by ID
+schema.Query.serviceAccesses:
+  origin: own
+  added: >-
+    the filters
+schema.Query.invite:
+  origin: own
+  added: >-
+    read by ID
+schema.Query.invites:
+  origin: own
+  added: >-
+    one list for codes and addresses, with a filter by status
+schema.Query.accountCode:
+  origin: own
+  added: >-
+    read by ID
+schema.Query.accountCodes:
+  origin: own
+  added: >-
+    the filters
+schema.Mutation.addService:
+  origin: own
+  added: >-
+    the whole operation: the plan lists services but does not say how one gets there
+schema.Mutation.changeServiceAudience:
+  origin: own
+  added: >-
+    the whole operation, for a service whose address changes
+schema.Mutation.createTenancyGroup:
+  origin: own
+  added: >-
+    two may have the same name
+schema.Mutation.renameTenancyGroup:
+  origin: own
+  added: >-
+    nothing beyond the format of a name
+schema.Mutation.addPersonByAddress:
+  origin: own
+  added: >-
+    refused while an invite for the address waits; the role is MEMBER when left out
+schema.Mutation.createInviteCode:
+  origin: own
+  added: >-
+    declared idempotent although a repeat makes another code, so that no key table row ever holds the code
+schema.Mutation.withdrawInvite:
+  origin: own
+  added: >-
+    one operation for codes and addresses
+schema.Mutation.createAccountCode:
+  origin: own
+  added: >-
+    declared idempotent for the same reason as createInviteCode
+schema.Mutation.withdrawAccountCode:
+  origin: own
+  added: >-
+    the whole operation
+schema.Mutation.endSignInMethod:
+  origin: own
+  added: >-
+    ending an ended one again changes nothing
+schema.Mutation.renamePerson:
+  origin: own
+  added: >-
+    the whole operation: the plan has a profile name but does not say who changes it
+schema.Mutation.changeMemberRole:
+  origin: own
+  added: >-
+    a group may be left with no admin
+schema.Mutation.removeMember:
+  origin: own
+  added: >-
+    which group becomes the default
+schema.Mutation.allowService:
+  origin: own
+  added: >-
+    the operation by which the owner lets a known person into one more service
+schema.Mutation.removeServiceAccess:
+  origin: own
+  added: >-
+    nothing beyond the plan
+schema.Mutation.removePerson:
+  origin: own
+  added: >-
+    a waiting invite is not ended by it
+schema.Mutation.resolveSignIn:
+  origin: own
+  added: >-
+    a malformed address counts as none; the 500 character limits; an address given as email alone also blocks a new person
+schema.Mutation.useSignInCode:
+  origin: own
+  added: >-
+    when InviteNeeded and when CodeRefused is given; which look-alike characters are read
+schema.Mutation.linkSignIn:
+  origin: own
+  added: >-
+    a repeat changes nothing; nothing is linked when the person may not use the service

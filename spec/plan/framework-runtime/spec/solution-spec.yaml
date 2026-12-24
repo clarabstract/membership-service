@@ -1,0 +1,66 @@
+format: https://github.com/clarabstract/solution-planner/blob/v0.3/references/solution-spec-format.md
+solution: framework-runtime
+
+components:
+  membership-service:
+    kind: service
+    action: build
+    purpose: >
+      Keeps who belongs to which tenancy group and may use which service
+    owns:
+      - each tenancy group's name
+      - each person's account, which is the internal user ID, the same
+        in every service, and a profile with the name they go by
+      - that a verified email address belongs to one account only
+      - the ways of signing in that belong to each account, one or
+        more, from whichever provider
+      - who is a member of which tenancy group, and as admin or member
+      - each person's default tenancy group
+      - the services it answers for, each with a name, its audience
+        and who may sign up to it
+      - who may use which service
+      - who invited each person, and by which code or address
+      - codes that add a way to sign in to one account
+      - people the owner added by Google address who haven't signed in
+        yet
+      - invite codes, the services and tenancy group each opens, how many
+        times it works and until when
+      - turning a first sign-in, or a code, into a person with a
+        tenancy group and services
+      - answering, for one sign-in to one service, who it is and which
+        tenancy groups it is in
+    does-not:
+      - check who someone is
+      - issue tokens or write claims
+      - know any other service's roles
+      - send email
+      - let anyone but its owner and the membership Action call it
+    requirements:
+      - requirements.memberships.invited-by
+      - requirements.memberships.invited-people-only
+      - requirements.memberships.several-ways-to-sign-in
+      - requirements.memberships.one-sign-in
+      - requirements.memberships.current-groups-in-token
+      - requirements.memberships.named-groups
+      - requirements.memberships.owner-manages
+    why-separate: >
+      A different data owner: tenancy groups are shared by every service,
+      and no service may read another's tables
+
+connections:
+  action-asks-memberships:
+    from: components.auth0-membership-action
+    to: components.membership-service
+    uses:
+      - who a sign-in is and which tenancy groups, with names and admin or
+        member, it is in for one service
+      - use an invite code, or a code for an existing account, for a
+        sign-in
+      - add a sign-in to the account of another one the person has
+        just made
+    contract-owner: components.membership-service
+  membership-service-runs-on-host:
+    from: components.membership-service
+    to: components.service-surfaces-host
+    uses: [run a service from its schema, entity specs and handlers]
+    contract-owner: components.service-surfaces-host

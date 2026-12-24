@@ -1,0 +1,151 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: invite
+description: >
+  One way in for one person: a code they type, or a Google address
+  they sign in with. It says which services it opens and which
+  tenancy group the person joins. An invite is ended, never deleted.
+synonyms: [invite code, awaited address]
+identity:
+  same-when: >
+    Two waiting invites by address are the same when the address is
+    the same once white space at either end is taken off and capitals
+    are ignored: "Ann@Example.org " and "ann@example.org". An invite
+    that no longer waits doesn't count. Every invite by code is one
+    of its own.
+  referred-to-as: >
+    By who it is for: "the code for Rook from work".
+label: "{properties.intended-for}"
+properties:
+  intended-for:
+    meaning: >
+      for an invite by address, the address, in lower case; for a
+      code, the maker's own words for who gets it
+    type: short-text
+    required: true
+    changeable: false
+    limits:
+      format: >
+        for a code, as {entities.tenancy-group.properties.name}; for
+        an address, at most 254 characters with one @ inside and no
+        white space
+    sensitivity: personal
+    sensitivity-category: name or contact
+    untrusted: true
+  way-in:
+    type: one-of
+    values: [address, code]
+    required: true
+    set-by: system
+    changeable: false
+  tenancy-group:
+    meaning: >
+      the tenancy group the person joins; when the maker names none,
+      the only one there is
+    type: entities.tenancy-group
+    required: true
+    changeable: false
+  role:
+    meaning: what they become in {properties.tenancy-group}
+    type: one-of
+    values: [admin, member]
+    required: true
+    default: member
+    changeable: false
+  made-by:
+    meaning: >
+      who made it: the owner directly, or the person in
+      {properties.made-by-person}. Today only the owner makes any.
+    type: one-of
+    values: [owner, person]
+    required: true
+    set-by: system
+    changeable: false
+  made-by-person:
+    meaning: >
+      empty exactly when {properties.made-by} is the owner
+    type: entities.person
+    set-by: system
+    changeable: false
+  made-at:
+    type: date-time
+    required: true
+    set-by: system
+    changeable: false
+  lapses-at:
+    meaning: when it stops working, 30 days after it was made
+    type: date-time
+    required: true
+    set-by: system
+    changeable: false
+  status:
+    type: lifecycles.status
+lifecycles:
+  status:
+    starts: states.waiting
+    states:
+      waiting: nobody has used it, and it still works
+      used: it let someone in, and works for nobody else
+      withdrawn: the owner ended it before anyone used it
+      lapsed: its time ran out before anyone used it
+    transitions:
+      accept-address:
+        from: states.waiting
+        to: states.used
+        serves:
+          - framework-runtime:requirements.memberships.invited-people-only
+      use-code:
+        from: states.waiting
+        to: states.used
+        serves:
+          - framework-runtime:requirements.memberships.invited-people-only
+      withdraw:
+        from: states.waiting
+        to: states.withdrawn
+        serves:
+          - framework-runtime:requirements.memberships.invited-people-only
+          - framework-runtime:requirements.memberships.owner-manages
+      lapse:
+        from: states.waiting
+        to: states.lapsed
+        after: 30 days after it was made
+        serves:
+          - framework-runtime:requirements.memberships.invited-people-only
+    final: [states.used, states.withdrawn, states.lapsed]
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
+rules:
+  group-known:
+    rule: >
+      The maker may leave {properties.tenancy-group} out only while
+      there is exactly one tenancy group.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
+  code-kept-as-hash:
+    rule: >
+      A code is given out once, by the operation that makes it. What
+      is kept can tell whether a typed code is right, and can't be
+      turned back into the code.
+    serves:
+      - framework-runtime:requirements.memberships.owner-manages
+  maker-kept:
+    rule: >
+      Nothing about an invite but its {properties.status} ever
+      changes, and it is never deleted, so who made it and what it
+      opened can always be read.
+    serves:
+      - framework-runtime:requirements.memberships.invited-by
+definitions:
+  services-opened:
+    kind: measure
+    definition: >
+      The services it lets the person into, at least one, chosen when
+      it is made.
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
+history:
+  retention: >
+    for as long as the membership service runs, so that who let whom
+    in can always be followed
+  erasure: anonymize
+  erasure-properties: [properties.intended-for]

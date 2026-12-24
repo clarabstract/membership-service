@@ -1,0 +1,74 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: account-code
+description: >
+  A code that adds one more way to sign in to one person's account.
+  They type it when they first sign in the new way. It is ended,
+  never deleted.
+identity:
+  same-when: >
+    Two that still wait are the same when they are for the same
+    person: a new one takes the place of the last, which is
+    withdrawn. One that no longer waits doesn't count.
+  referred-to-as: >
+    By whose account it is for: "the account code for Rook".
+label: "Account code for {properties.person}"
+properties:
+  person:
+    meaning: whose account it adds a way to sign in to
+    type: entities.person
+    required: true
+    changeable: false
+  made-at:
+    type: date-time
+    required: true
+    set-by: system
+    changeable: false
+  lapses-at:
+    meaning: when it stops working, one day after it was made
+    type: date-time
+    required: true
+    set-by: system
+    changeable: false
+  status:
+    type: lifecycles.status
+lifecycles:
+  status:
+    starts: states.waiting
+    states:
+      waiting: nobody has used it, and it still works
+      used: it added a way to sign in, and works no more
+      withdrawn: ended before it was used
+      lapsed: its day ran out before it was used
+    transitions:
+      use:
+        from: states.waiting
+        to: states.used
+        serves:
+          - framework-runtime:requirements.memberships.several-ways-to-sign-in
+      withdraw:
+        from: states.waiting
+        to: states.withdrawn
+        serves:
+          - framework-runtime:requirements.memberships.owner-manages
+      lapse:
+        from: states.waiting
+        to: states.lapsed
+        after: one day after it was made
+        serves:
+          - framework-runtime:requirements.memberships.several-ways-to-sign-in
+    final: [states.used, states.withdrawn, states.lapsed]
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+rules:
+  only-a-new-way:
+    rule: >
+      It adds only a sign-in that belongs to nobody, or puts back one
+      that was taken off the same person. It never moves a sign-in or
+      an address from one person to another.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+  kept-as-hash:
+    rule: As {entities.invite.rules.code-kept-as-hash}.
+    serves:
+      - framework-runtime:requirements.memberships.owner-manages
