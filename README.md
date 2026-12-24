@@ -57,13 +57,15 @@ A change reaches somebody's token when it is next renewed.
 A new code takes the place of one that still waits: an account code for the same
 person, and an invite code with the same `intendedFor` for the same services and
 tenancy group. So two people who go by the same name need a different `intendedFor`
-each, or the first one's code stops working.
+each, or the first one's code stops working. `createInviteCode` answers with the one
+it replaced, as `replacedInvite`.
 
 `removePerson` also withdraws the account code and the invites by address that wait
 for them. An invite code isn't tied to a person: withdraw it yourself if they may
 have one. Somebody who is here already, removed or not, is let in again with
 `addMember` and `allowService`, or by an invite code. An invite for their address is
-refused, and says whose it is.
+refused, and says whose it is. One made before the address was theirs never lets back
+in a person who is in no tenancy group.
 
 ## What it holds to
 

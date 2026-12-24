@@ -36,7 +36,7 @@ export async function setUp(membership: RunningMembership) {
   const resolve = (signIn: SignIn) => membership.call('action', 'resolveSignIn', withDefaults(signIn));
   const useCode = (signIn: SignIn, code: string) => membership.call('action', 'useSignInCode', { ...withDefaults(signIn), code });
   /** Made out to somebody else each time, because a code for the same one replaces the last. */
-  const makeCode = (services: object[] = [{ service: wishlist.id }], intendedFor = `Rook ${++count}`): Promise<{ invite: any; code: string }> =>
+  const makeCode = (services: object[] = [{ service: wishlist.id }], intendedFor = `Rook ${++count}`): Promise<{ invite: any; replacedInvite: any; code: string }> =>
     owner('createInviteCode', { intendedFor, services, tenancyGroup: tenancyGroup.id });
   const awaitAddress = async (address: string, services: object[] = [{ service: wishlist.id }]) =>
     (await owner('addPersonByAddress', { address, services, tenancyGroup: tenancyGroup.id })).invite;

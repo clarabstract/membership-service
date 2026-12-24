@@ -38,7 +38,7 @@ create table invite (
   position bigint generated always as identity,
   -- @spec(entities.invite.properties.way-in)
   way_in text not null check (way_in in ('ADDRESS', 'CODE')),
-  -- The awaited address in lower case, or the maker's words for who gets the code.
+  -- The awaited address, as comparedAddress in the code gives it, or the maker's words for who gets the code.
   intended_for text not null check (char_length(intended_for) between 1 and 254),
   -- @spec(entities.invite.rules.code-kept-as-hash)
   code_hash bytea check (octet_length(code_hash) = 32),
@@ -135,6 +135,7 @@ create index sign_in_method_person on sign_in_method (tenant_id, person_id);
 create table person_address (
   tenant_id uuid not null,
   id uuid not null,
+  -- As comparedAddress in the code gives it, like invite.intended_for.
   address text not null check (char_length(address) <= 254),
   person_id uuid not null,
   -- The way to sign in that brought it first.

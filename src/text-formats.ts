@@ -1,3 +1,4 @@
+import { domainToASCII } from 'node:url';
 import { BadInputError } from 'service-surfaces-host';
 
 const LONGEST_NAME = 64;
@@ -24,11 +25,21 @@ export function savedName(given: string, argument = 'name'): string {
   return name;
 }
 
-/** An address in the form addresses are compared in, or undefined when it isn't one. */
+/** `domainToASCII` would cut a domain short at the first four of these, and decode what follows a `%`. */
+const ADDRESS = /^([^\s\p{C}@]+)@([^\s\p{C}@/\\?#%]+)$/u;
+
+/**
+ * An address in the form addresses are saved and compared in, or undefined
+ * when it isn't one. The database compares what this gives as it is.
+ *
+ * @spec(entities.person.definitions.addresses)
+ */
 export function comparedAddress(given: string | null | undefined): string | undefined {
-  const address = given?.trim().toLowerCase();
-  if (address === undefined || [...address].length > LONGEST_ADDRESS) return undefined;
-  return /^[^\s\p{C}@]+@[^\s\p{C}@]+$/u.test(address) ? address : undefined;
+  const [, local, domain] = ADDRESS.exec(given?.trim().toLowerCase().normalize('NFC') ?? '') ?? [];
+  if (local === undefined || domain === undefined) return undefined;
+  const ascii = domainToASCII(domain).replace(/\.$/, '');
+  const address = `${local}@${ascii}`;
+  return ascii === '' || [...address].length > LONGEST_ADDRESS ? undefined : address;
 }
 
 /** An issuer, a subject or an audience, which are compared exactly as given. */

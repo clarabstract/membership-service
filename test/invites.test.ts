@@ -114,11 +114,14 @@ describe('a second code for the same person', () => {
       }),
     ];
     const last = await s.makeCode([{ ...recipes, role: 'ADMIN' }, wishlist], ' Ann ');
-    assert.equal((await s.owner('invite', { id: first.invite.id })).status, 'WITHDRAWN');
+    const replaced = await s.owner('invite', { id: first.invite.id });
+    assert.equal(replaced.status, 'WITHDRAWN');
+    assert.deepEqual(last.replacedInvite, replaced);
+    for (const made of [first, ...others]) assert.equal(made.replacedInvite, null);
     assert.equal(refusal(await s.useCode({ subject: newSubject() }, first.code)), 'CodeRefused');
     for (const { code } of [...others, last]) worked(await s.useCode({ subject: newSubject() }, code));
     // A used one stays used.
-    await s.makeCode([wishlist, recipes], 'Ann');
+    assert.equal((await s.makeCode([wishlist, recipes], 'Ann')).replacedInvite, null);
     assert.equal((await s.owner('invite', { id: last.invite.id })).status, 'USED');
   });
 
@@ -208,6 +211,68 @@ describe('an awaited address', () => {
     assert.equal(refusal(await s.resolve({ subject, email: address, audience: RECIPES })), 'InviteNeeded');
     assert.equal((await s.owner('invite', { id: invite.id })).status, 'WAITING');
     worked(await s.resolve({ subject, email: address }));
+  });
+
+  // @spec(entities.invite.rules.address-ends-waiting)
+  it('is withdrawn when it becomes the address of someone who got in another way', async () => {
+    const [byCode, byKnown] = [newAddress(), newAddress()];
+    const invites = [await s.awaitAddress(byCode), await s.awaitAddress(byKnown)];
+    await s.newPerson({ verifiedEmail: byCode });
+    const { subject } = await s.newPerson();
+    worked(await s.resolve({ subject, verifiedEmail: byKnown }));
+    for (const { id } of invites) assert.equal((await s.owner('invite', { id })).status, 'WITHDRAWN');
+  });
+
+  it('is never left waiting when it is added while someone gets in with it', async () => {
+    for (let round = 0; round < 10; round++) {
+      const address = newAddress();
+      const { code } = await s.makeCode();
+      const [added, gotIn] = await Promise.all([
+        membership.call('owner', 'addPersonByAddress', {
+          address, services: [{ service: s.wishlist.id }], tenancyGroup: s.tenancyGroup.id,
+        }),
+        s.useCode({ subject: newSubject(), verifiedEmail: address }, code),
+      ]);
+      worked(gotIn);
+      if (added.result === undefined) assert.equal(refusal(added), 'AddressTaken');
+      else assert.equal((await s.owner('invite', { id: added.result.invite.id })).status, 'WITHDRAWN');
+    }
+  });
+
+  // @spec(entities.invite.rules.readmits-nobody)
+  it("doesn't let a person back in who is in no group, though it waits for the address they now bring", async () => {
+    const address = newAddress();
+    const invite = await s.awaitAddress(address, [{ service: s.wishlist.id }, { service: s.recipes.id }]);
+    const { id, subject } = await s.newPerson();
+    await s.owner('removePerson', { id });
+    assert.equal(refusal(await s.resolve({ subject, email: address })), 'InviteNeeded');
+    assert.equal(refusal(await s.useCode({ subject, email: address }, 'nonsense')), 'CodeRefused');
+    assert.deepEqual((await s.owner('memberships', { person: id })).items, []);
+    assert.equal((await s.owner('invite', { id: invite.id })).status, 'WAITING');
+    await s.owner('addMember', { person: id, tenancyGroup: s.tenancyGroup.id });
+    assert.equal(worked(await s.resolve({ subject, email: address })).signIn.userId, id);
+  });
+
+  // @spec(entities.person.definitions.addresses)
+  it('is the same address in another spelling of its domain or characters, and not without its dots or plus tag', async () => {
+    const { invite } = await s.owner('addPersonByAddress', {
+      address: 'Jose\u0301.a+x@B\u00fccher.example.', services: [{ service: s.wishlist.id }], tenancyGroup: s.tenancyGroup.id,
+    });
+    assert.equal(invite.intendedFor, 'jos\u00e9.a+x@xn--bcher-kva.example');
+    for (const email of ['jos\u00e9a+x@b\u00fccher.example', 'jos\u00e9.a@b\u00fccher.example']) {
+      assert.equal(refusal(await s.resolve({ subject: newSubject(), email })), 'InviteNeeded');
+    }
+    const { signIn } = worked(await s.resolve({ subject: newSubject(), email: 'jos\u00e9.a+x@XN--BCHER-KVA.example' }));
+    assert.deepEqual((await s.owner('person', { id: signIn.userId })).addresses, [invite.intendedFor]);
+    const again = { subject: newSubject(), email: 'JOS\u00c9.a+x@bu\u0308cher.example.' };
+    assert.equal(refusal(await s.useCode(again, (await s.makeCode()).code)), 'InviteNeeded');
+  });
+
+  it("can't have a domain that something else could be cut or decoded to", async () => {
+    for (const domain of ['example.org/x', 'example.org?x', 'example.org#x', 'example.org\\x', '%65xample.org', 'example.org:80', '.']) {
+      const answer = await membership.call('owner', 'addPersonByAddress', { address: `ann@${domain}`, services: [{ service: s.wishlist.id }] });
+      assert.equal(answer.code, -32602, domain);
+    }
   });
 
   // @spec(entities.person.rules.own-addresses)

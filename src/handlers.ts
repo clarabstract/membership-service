@@ -4,7 +4,7 @@ import { page, type PageArgs } from './pages.ts';
 import {
   findAccesses, findAccountCodes, findGroups, findInvites, findMemberships, findMethods, findPeople, findServices, type Role, type Tx,
 } from './records.ts';
-import { joinGroup, lockPerson, openService, refused, resolveSignIn, useSignInCode } from './sign-ins.ts';
+import { joinGroup, lockAddress, lockPerson, openService, refused, resolveSignIn, useSignInCode } from './sign-ins.ts';
 import { comparedAddress, savedAudience, savedName } from './text-formats.ts';
 
 const MOST_SERVICES = 100;
@@ -113,15 +113,17 @@ interface InviteArgs {
   tenancyGroup?: string | null;
 }
 
-/** Withdraws the waiting codes that a new one takes the place of. */
-async function endCodesLike(tx: Tx, intendedFor: string, tenancyGroupId: string, services: string[]): Promise<void> {
+/** Withdraws the waiting code that a new one takes the place of, and gives its ID. */
+async function endCodesLike(tx: Tx, intendedFor: string, tenancyGroupId: string, services: string[]): Promise<string | undefined> {
   // The same code asked for twice at once takes turns, so that one of them is left.
   await tx`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify([intendedFor, tenancyGroupId])}, 1))`;
-  await tx`
+  const ended = await tx<{ id: string; status: string }[]>`
     update invite set status = case when lapses_at <= now() then 'LAPSED' else 'WITHDRAWN' end
     where way_in = 'CODE' and status = 'WAITING' and intended_for = ${intendedFor} and tenancy_group_id = ${tenancyGroupId}
       and array(select s.service_id from invite_service s where s.invite_id = invite.id order by s.service_id)
-        = array(select id from unnest(${services}::uuid[]) id order by id)`;
+        = array(select id from unnest(${services}::uuid[]) id order by id)
+    returning id, status`;
+  return ended.find((invite) => invite.status === 'WITHDRAWN')?.id;
 }
 
 /** What lets the person in: a code, or an address with perhaps the ID that the person is to have. */
@@ -150,7 +152,8 @@ async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, inte
   if (group === undefined) return refused('TenancyGroupNotNamed', 'There is no tenancy group yet. Make one first.');
   if (groups.length > 1) return refused('TenancyGroupNotNamed', 'There are several tenancy groups. Say which one in `tenancyGroup`.');
 
-  if (wayIn === 'CODE') await endCodesLike(tx, intendedFor, group.id, ids);
+  let replaced: string | undefined;
+  if (wayIn === 'CODE') replaced = await endCodesLike(tx, intendedFor, group.id, ids);
   else {
     // One that has lapsed no longer keeps its address or its person's ID.
     await tx`
@@ -184,7 +187,9 @@ async function makeInvite({ args, tx, caller }: HandlerContext<InviteArgs>, inte
       insert into invite_service (tenant_id, id, invite_id, service_id, role)
       values (${caller.tenantId}, ${newId()}, ${id}, ${opened.service}, ${opened.role})`;
   }
-  return { invite: (await findInvites(tx, { id }))[0] };
+  const [invite] = await findInvites(tx, { id });
+  if (wayIn === 'ADDRESS') return { invite };
+  return { invite, replacedInvite: replaced === undefined ? null : (await findInvites(tx, { id: replaced }))[0] };
 }
 
 // @spec(schema.Mutation.addPersonByAddress)
@@ -193,6 +198,7 @@ const addPersonByAddress: Handler<InviteArgs & { address: string; personId?: str
   if (address === undefined) throw new BadInputError("`address` isn't an email address.");
   // @spec(entities.person.rules.own-addresses)
   const { tx } = context;
+  await lockAddress(tx, address);
   const [owner] = await tx<{ id: string }[]>`select person_id as id from person_address where address = ${address}`;
   if (owner !== undefined) {
     const [person] = await findPeople(tx, { id: owner.id });

@@ -58,6 +58,11 @@ export async function lockPerson(tx: Tx, id: string): Promise<boolean> {
   return (await tx`select id from person where id = ${id} for update`).length > 0;
 }
 
+/** Makes whoever claims or invites the same address take turns, until the transaction ends. */
+export async function lockAddress(tx: Tx, address: string): Promise<void> {
+  await tx`select pg_advisory_xact_lock(hashtextextended(${address}, 2))`;
+}
+
 async function findMethod(tx: Tx, issuer: string, subject: string) {
   const find = async () => tx<NonNullable<Attempt['method']>[]>`
     select id, person_id as "personId", status from sign_in_method
@@ -75,14 +80,18 @@ async function begin({ args, tx, caller }: HandlerContext<SignInArgs>): Promise<
   const subject = checkedId(args.subject, 'subject');
   // The same sign-in arriving twice at once takes turns, so it can't become two people.
   await tx`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify([issuer, subject])}, 0))`;
+  const email = comparedAddress(args.email);
+  const verifiedEmail = comparedAddress(args.verifiedEmail);
+  // Before any person or invite is locked, and in one order, so that two sign-ins can't wait for each other.
+  for (const address of [...new Set([email, verifiedEmail])].sort()) if (address !== undefined) await lockAddress(tx, address);
   const [service] = await tx<{ id: string }[]>`select id from service where audience = ${audience}`;
   return {
     tx,
     tenantId: caller.tenantId,
     issuer,
     subject,
-    email: comparedAddress(args.email),
-    verifiedEmail: comparedAddress(args.verifiedEmail),
+    email,
+    verifiedEmail,
     serviceId: service?.id,
     method: await findMethod(tx, issuer, subject),
   };
@@ -110,20 +119,27 @@ async function accountInUseWith(tx: Tx, address: string | undefined) {
 
 /**
  * Notes the address a sign-in brought, and makes it the person's unless it
- * is another's. Gives whether it is theirs.
+ * is another's. Gives whether it is theirs. An invite that waits for it
+ * could make nobody a person any more, so it ends.
  *
  * @spec(entities.person.rules.own-addresses)
+ * @spec(entities.invite.rules.address-ends-waiting)
  */
 async function claimAddress({ tx, tenantId, verifiedEmail, method }: Attempt): Promise<boolean> {
   if (verifiedEmail === undefined || method === undefined) return true;
   await tx`
     update sign_in_method set verified_address = ${verifiedEmail}
     where id = ${method.id} and verified_address is distinct from ${verifiedEmail}`;
-  // The database keeps an address to one person: this waits for another claim that hasn't committed yet.
-  await tx`
+  // The database keeps an address to one person.
+  const [claimed] = await tx`
     insert into person_address (tenant_id, id, address, person_id, sign_in_method_id)
     values (${tenantId}, ${newId()}, ${verifiedEmail}, ${method.personId}, ${method.id})
-    on conflict (tenant_id, address) do nothing`;
+    on conflict (tenant_id, address) do nothing returning id`;
+  if (claimed !== undefined) {
+    await tx`
+      update invite set status = 'WITHDRAWN'
+      where way_in = 'ADDRESS' and intended_for = ${verifiedEmail} and status = 'WAITING' and lapses_at > now()`;
+  }
   return (await ownerOf(tx, verifiedEmail)) === method.personId;
 }
 
@@ -216,10 +232,15 @@ async function applyInvite(attempt: Attempt, invite: TakenInvite) {
  * Takes the invite that waits for the sign-in's address, if that lets the
  * sign-in in. Of several sign-ins taking one, the database lets one.
  *
+ * @spec(entities.invite.rules.readmits-nobody)
  * @spec(entities.invite.lifecycles.status.transitions.accept-address)
  */
 async function takeAddress({ tx, email, serviceId, method }: Attempt): Promise<TakenInvite | undefined> {
   if (email === undefined || serviceId === undefined) return undefined;
+  if (method !== undefined) {
+    const [group] = await tx`select id from membership where person_id = ${method.personId} limit 1`;
+    if (group === undefined) return undefined;
+  }
   const [taken] = await tx<TakenInvite[]>`
     update invite set status = 'USED', used_at = now(), used_by_person_id = coalesce(${method?.personId ?? null}::uuid, new_person_id, ${newId()})
     where way_in = 'ADDRESS' and intended_for = ${email} and status = 'WAITING' and lapses_at > now()
