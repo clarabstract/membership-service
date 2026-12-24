@@ -2,7 +2,7 @@
   "name": "membership-service",
   "version": "0.1.0",
   "private": true,
-  "description": "Keeps households, the people in them, which services each person may use, and the invites that let people in",
+  "description": "Keeps tenancy groups, the people in them, which services each person may use, and the invites that let people in",
   "license": "MIT",
   "type": "module",
   "engines": {

@@ -77,7 +77,9 @@ memberships:
     codes and addresses are still waiting, changes someone between
     admin and member of a service, makes a code that adds a way to
     sign in to someone's account, takes one off again, and takes a
-    person out of a tenancy group or a service. A code is shown
+    person out of a tenancy group or a service. When a service moves
+    over from the stub, the owner can give the tenancy group and
+    their own account the IDs its data already has. A code is shown
     once, when it is made, and is never kept in a form that would
     let someone who reads the database use it. Nobody else can see
     or change any of it, whatever service they are an admin of. The

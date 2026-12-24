@@ -33,9 +33,9 @@ export async function setUp(membership: RunningMembership) {
   const resolve = (signIn: SignIn) => membership.call('action', 'resolveSignIn', withDefaults(signIn));
   const useCode = (signIn: SignIn, code: string) => membership.call('action', 'useSignInCode', { ...withDefaults(signIn), code });
   const makeCode = (services: object[] = [{ service: wishlist.id }]): Promise<{ invite: any; code: string }> =>
-    owner('createInviteCode', { intendedFor: 'Rook from work', services });
+    owner('createInviteCode', { intendedFor: 'Rook from work', services, tenancyGroup: tenancyGroup.id });
   const awaitAddress = async (address: string, services: object[] = [{ service: wishlist.id }]) =>
-    (await owner('addPersonByAddress', { address, services })).invite;
+    (await owner('addPersonByAddress', { address, services, tenancyGroup: tenancyGroup.id })).invite;
   const makeAccountCode = (person: string): Promise<{ accountCode: any; code: string }> => owner('createAccountCode', { person });
   /** Somebody new, let into the wishlist with a code. */
   const newPerson = async (signIn: Partial<SignIn> = {}) => {
