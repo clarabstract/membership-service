@@ -1,4 +1,4 @@
-// What the membership Action calls: who a sign-in to a service is, and the three ways one gets in.
+// What the membership Action calls: who a sign-in to a service is, and the ways one gets in.
 import { newId, type Handler, type HandlerContext } from 'service-surfaces-host';
 import { codeHash } from './codes.ts';
 import { providerOf, type Role, type Tx } from './records.ts';
@@ -37,7 +37,6 @@ export const refused = (__typename: string, message: string, fields: object = {}
   errors: [{ __typename, message, ...fields }],
 });
 const codeRefused = () => refused('CodeRefused', "This code can't be used.");
-const linkRefused = () => refused('LinkRefused', "This sign-in can't be linked to that account.");
 
 /** @spec(entities.person.rules.invited-only) */
 async function inviteNeeded({ tx, method, verifiedEmail }: Attempt) {
@@ -244,6 +243,7 @@ async function resolve(attempt: Attempt) {
  *
  * @spec(entities.account-code.lifecycles.status.transitions.use)
  * @spec(entities.account-code.rules.only-a-new-way)
+ * @spec(entities.sign-in-method.rules.added-by-code)
  */
 async function useAccountCode(attempt: Attempt, hash: Buffer) {
   const { tx, method, verifiedEmail } = attempt;
@@ -291,18 +291,4 @@ export const useSignInCode: Handler<SignInArgs & { code: string }> = async (cont
   if (invite === undefined) return codeRefused();
   // The refusal undoes the taking, so the code still waits.
   return wouldBeSecond ? inviteNeeded(attempt) : applyInvite(attempt, invite);
-};
-
-// @spec(schema.Mutation.linkSignIn)
-// @spec(entities.sign-in-method.rules.linked-on-purpose)
-export const linkSignIn: Handler<SignInArgs & { verifiedEmail: string; existingSubject: string }> = async (context) => {
-  const existingSubject = checkedId(context.args.existingSubject, 'existingSubject');
-  const attempt = await begin(context);
-  const { tx, issuer, method, verifiedEmail } = attempt;
-  const existing = await findMethod(tx, issuer, existingSubject);
-  if (existing?.status !== 'ACTIVE') return linkRefused();
-  if ((await accountInUseWith(tx, verifiedEmail))?.personId !== existing.personId) return linkRefused();
-  if (method === undefined) await addMethod(attempt, existing.personId);
-  else if (method.status !== 'ACTIVE' || method.personId !== existing.personId) return linkRefused();
-  return (await answer(attempt)) ?? inviteNeeded(attempt);
 };

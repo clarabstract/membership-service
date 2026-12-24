@@ -81,12 +81,11 @@ lifecycles:
         serves:
           - framework-runtime:requirements.memberships.several-ways-to-sign-in
 rules:
-  linked-on-purpose:
+  added-by-code:
     rule: >
       A sign-in joins an account that exists only by an
-      {entities.account-code} for it, or when the person has just
-      signed in to that account too and both have the same verified
-      address. An address alone never does it.
+      {entities.account-code} for it. Having an address of that
+      account never does it.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in

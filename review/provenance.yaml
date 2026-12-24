@@ -1,7 +1,7 @@
 # Where each item of the spec came from. See the spec-component skill's
 # SKILL.md, "Provenance record". The owner has approved none of it yet.
-# Names, arguments and answers of resolveSignIn, useSignInCode and
-# linkSignIn come from spec/conventions/sign-in-operations.md.
+# Names, arguments and answers of resolveSignIn and useSignInCode
+# come from spec/conventions/sign-in-operations.md.
 schema:
   origin: own
   added: >-
@@ -174,7 +174,3 @@ schema.Mutation.useSignInCode:
   origin: own
   added: >-
     when InviteNeeded and when CodeRefused is given; which look-alike characters are read
-schema.Mutation.linkSignIn:
-  origin: own
-  added: >-
-    a repeat changes nothing; nothing is linked when the person may not use the service

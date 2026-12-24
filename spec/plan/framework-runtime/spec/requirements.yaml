@@ -94,8 +94,8 @@ memberships:
     code made for it, which they type when they first sign in the
     new way. When someone signs in a new way and the provider
     vouches for an address that an account already has, they are
-    offered to add it to that account, and it is added once they
-    have signed in to the account the way they did before. The
+    told that they have one and which provider it signs in with, so
+    that they can sign in that way or type a code made for it. The
     matching address alone never lets anyone in or adds anything. A
     verified email address belongs to one account at most. So a new
     sign-in with an address that an account already has is either

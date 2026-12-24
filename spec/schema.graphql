@@ -1005,6 +1005,7 @@ type Mutation {
         "entities.person.rules.invitation-kept"
         "entities.person.rules.own-addresses"
         "entities.account-code.rules.only-a-new-way"
+        "entities.sign-in-method.rules.added-by-code"
       ]
       serves: [
         "framework-runtime:requirements.memberships.invited-people-only"
@@ -1012,49 +1013,6 @@ type Mutation {
         "framework-runtime:requirements.memberships.one-sign-in"
         "framework-runtime:requirements.memberships.current-groups-in-token"
         "framework-runtime:requirements.memberships.several-ways-to-sign-in"
-      ]
-    )
-
-  """
-  Makes a sign-in one more way to sign in to an account that exists,
-  and then answers as `resolveSignIn` does. For the membership Action
-  only, and only right after the same browser has signed in to
-  `existingSubject` too: this service can't check that.
-
-  `existingSubject` is the other sign-in's ID at the same `issuer`.
-  It has to be an active way to sign in of a person who is in a
-  tenancy group, `verifiedEmail` has to be an address of that person,
-  brought by a way to sign in that is still active, and the new
-  sign-in has to belong to nobody. Anything else is `LinkRefused`.
-  When the sign-in belongs to that person already, nothing changes.
-  If the person can't use the service, the answer is `InviteNeeded`
-  and nothing is linked.
-
-  `audience` is the audience of the service signed in to. `issuer`
-  and `subject` are the token's `iss` and the issuer's own ID for the
-  sign-in. One that is empty or over 500 characters is bad input.
-  """
-  linkSignIn(
-    audience: String!
-    issuer: String!
-    subject: String!
-    verifiedEmail: String!
-    existingSubject: String!
-  ): LinkSignInPayload!
-    @effect(kind: WRITE, idempotent: true)
-    @allow(roles: [SCRIPT])
-    @spec(
-      creates: [
-        "entities.sign-in-method"
-      ]
-      enforces: [
-        "entities.sign-in-method.identity"
-        "entities.sign-in-method.rules.linked-on-purpose"
-        "entities.person.rules.invited-only"
-      ]
-      serves: [
-        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
-        "framework-runtime:requirements.memberships.one-sign-in"
       ]
     )
 }
@@ -1196,13 +1154,6 @@ type UseSignInCodePayload {
 
 union UseSignInCodeError = InviteNeeded | CodeRefused
 
-type LinkSignInPayload {
-  signIn: SignIn
-  errors: [LinkSignInError!]!
-}
-
-union LinkSignInError = InviteNeeded | LinkRefused
-
 """
 A service has this audience already: `service`.
 """
@@ -1300,17 +1251,6 @@ type CodeRefused implements Error
   @spec(
     path:
       "entities.invite.lifecycles.status.transitions.use-code"
-  ) {
-  message: String!
-}
-
-"""
-The sign-in can't be linked to that account. It never says why.
-"""
-type LinkRefused implements Error
-  @spec(
-    path:
-      "entities.sign-in-method.rules.linked-on-purpose"
   ) {
   message: String!
 }

@@ -56,8 +56,6 @@ connections:
         which tenancy groups it is in there, with names
       - use an invite code, or a code for an existing account, for a
         sign-in
-      - add a sign-in to the account of another one the person has
-        just made
     contract-owner: components.membership-service
   membership-service-runs-on-host:
     from: components.membership-service

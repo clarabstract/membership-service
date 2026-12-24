@@ -4,7 +4,7 @@ import { page, type PageArgs } from './pages.ts';
 import {
   findAccesses, findAccountCodes, findGroups, findInvites, findMemberships, findMethods, findPeople, findServices, type Role, type Tx,
 } from './records.ts';
-import { linkSignIn, lockPerson, openService, refused, resolveSignIn, useSignInCode } from './sign-ins.ts';
+import { lockPerson, openService, refused, resolveSignIn, useSignInCode } from './sign-ins.ts';
 import { comparedAddress, savedAudience, savedName } from './text-formats.ts';
 
 const MOST_SERVICES = 100;
@@ -280,5 +280,5 @@ export const handlers = {
   serviceAccess, serviceAccesses, invite, invites, accountCode, accountCodes,
   addService, changeServiceAudience, createTenancyGroup, renameTenancyGroup, addPersonByAddress, createInviteCode, withdrawInvite,
   createAccountCode, withdrawAccountCode, endSignInMethod, renamePerson, removeMember, allowService, changeServiceRole,
-  removeServiceAccess, removePerson, resolveSignIn, useSignInCode, linkSignIn,
+  removeServiceAccess, removePerson, resolveSignIn, useSignInCode,
 };
