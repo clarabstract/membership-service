@@ -121,7 +121,7 @@ schema.Mutation.renameTenancyGroup:
 schema.Mutation.addPersonByAddress:
   origin: own
   added: >-
-    refused while an invite for the address waits; the role is MEMBER when left out
+    refused while an invite for the address waits; a service given twice is bad input
 schema.Mutation.createInviteCode:
   origin: own
   added: >-
@@ -146,10 +146,10 @@ schema.Mutation.renamePerson:
   origin: own
   added: >-
     the whole operation: the plan has a profile name but does not say who changes it
-schema.Mutation.changeMemberRole:
+schema.Mutation.changeServiceRole:
   origin: own
   added: >-
-    a group may be left with no admin
+    a service may be left with no admin
 schema.Mutation.removeMember:
   origin: own
   added: >-

@@ -1,10 +1,10 @@
 format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
 entity: service-access
-description: That one person may use one service.
+description: That one person may use one service, and as what.
 identity:
   same-when: >
     Two are the same when they are of the same person and the same
-    service.
+    service, whatever the role.
   referred-to-as: >
     By person and service: "Rook may use Wishlist".
 label: "{properties.person} may use {properties.service}"
@@ -17,3 +17,11 @@ properties:
     type: entities.service
     required: true
     changeable: false
+  role:
+    meaning: >
+      an admin gets every role the service declares when signed in on
+      its admin page, and a member doesn't
+    type: one-of
+    values: [admin, member]
+    required: true
+    default: member

@@ -1,10 +1,10 @@
 format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
 entity: membership
-description: One person's place in one tenancy group.
+description: That one person is in one tenancy group.
 identity:
   same-when: >
     Two memberships are the same when they are of the same person in
-    the same tenancy group, whatever the role.
+    the same tenancy group.
   referred-to-as: >
     By person and tenancy group: "Rook in Home".
 label: "{properties.person} in {properties.tenancy-group}"
@@ -17,10 +17,3 @@ properties:
     type: entities.tenancy-group
     required: true
     changeable: false
-  role:
-    meaning: >
-      an admin gets every role a service declares when signed in on
-      its admin page, and a member doesn't
-    type: one-of
-    values: [admin, member]
-    required: true

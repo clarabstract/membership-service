@@ -2,11 +2,11 @@ format: https://github.com/clarabstract/spec-component/blob/v0.5/references/enti
 value-type: sign-in
 description: >
   Who one sign-in to one service is, as a token for that service
-  should say it. In the schema it also has `tenancyGroups`: those the
-  person works in through that service, at least one, each a
-  {value-types.sign-in-tenancy-group}. It is a type of its own
-  package because the entity format has no value type that holds a
-  list.
+  should say it. In the schema it also has `role`, admin or member in
+  that service, and `tenancyGroups`: those the person works in through
+  that service, at least one, each a
+  {value-types.sign-in-tenancy-group}. It is a type of its own package
+  because the entity format has no value type that holds a list.
 properties:
   user-id:
     meaning: the ID of the person, the same in every service

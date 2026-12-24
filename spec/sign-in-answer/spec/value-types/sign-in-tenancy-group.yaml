@@ -1,8 +1,6 @@
 format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
 value-type: sign-in-tenancy-group
-description: >
-  One tenancy group a signed-in person is in. In the schema it also
-  has their role there, admin or member.
+description: One tenancy group that a signed-in person works in.
 properties:
   tenancy-group-id:
     meaning: the tenancy group's ID, which is the tenant ID in a token

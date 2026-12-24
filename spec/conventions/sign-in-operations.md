@@ -29,8 +29,9 @@ The first two also take:
 Each answers with a payload whose `signIn` is, on success:
 
 - `userId`: ID, the person's internal user ID
+- `role`: `ADMIN` or `MEMBER`, in the service asked about
 - `defaultTenancyGroupId`: ID
-- `tenancyGroups`: a non-empty list of `{ tenancyGroupId: ID, name: String, role: ADMIN | MEMBER }`
+- `tenancyGroups`: a non-empty list of `{ tenancyGroupId: ID, name: String }`
 
 Or with one declared error:
 

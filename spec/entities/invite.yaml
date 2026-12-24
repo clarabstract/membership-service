@@ -44,13 +44,6 @@ properties:
     type: entities.tenancy-group
     required: true
     changeable: false
-  role:
-    meaning: what they become in {properties.tenancy-group}
-    type: one-of
-    values: [admin, member]
-    required: true
-    default: member
-    changeable: false
   made-by:
     meaning: >
       who made it: the owner directly, or the person in
@@ -141,6 +134,13 @@ definitions:
     definition: >
       The services it lets the person into, at least one, chosen when
       it is made.
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
+  services-as-admin:
+    kind: measure
+    definition: >
+      Those of its {definitions.services-opened} that the person
+      becomes an admin of. They become a member of the others.
     serves:
       - framework-runtime:requirements.memberships.invited-people-only
 history:

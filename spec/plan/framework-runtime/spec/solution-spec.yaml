@@ -14,11 +14,11 @@ components:
       - that a verified email address belongs to one account only
       - the ways of signing in that belong to each account, one or
         more, from whichever provider
-      - who is a member of which tenancy group, and as admin or member
+      - who is in which tenancy group
       - each person's default tenancy group
       - the services it answers for, each with a name, its audience
         and who may sign up to it
-      - who may use which service
+      - who may use which service, and as its admin or a member
       - who invited each person, and by which code or address
       - codes that add a way to sign in to one account
       - people the owner added by Google address who haven't signed in
@@ -52,8 +52,8 @@ connections:
     from: components.auth0-membership-action
     to: components.membership-service
     uses:
-      - who a sign-in is and which tenancy groups, with names and admin or
-        member, it is in for one service
+      - who a sign-in is and whether it is an admin of one service, and
+        which tenancy groups it is in there, with names
       - use an invite code, or a code for an existing account, for a
         sign-in
       - add a sign-in to the account of another one the person has

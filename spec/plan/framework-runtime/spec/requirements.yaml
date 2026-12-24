@@ -4,17 +4,18 @@ memberships:
   current-groups-in-token: >
     A person's token for a service they may use carries their
     internal user ID, every tenancy group they belong to, and which
-    one is their default. An admin and a member both get the role
-    CHAT in their tenancy group; signed in on the service's admin
-    page, an admin gets every role the service declares there, and a
-    member gets no more than CHAT. A change the owner makes reaches
-    a person's token the next time it is renewed, and someone who
-    may no longer use the service, or is in no tenancy group any
-    more, then gets no token. When the membership service can't
-    answer, the sign-in or renewal fails and says to try again: it
-    never goes through with older or guessed tenancy groups. The
-    service's script keeps working then, with its one fixed tenancy
-    group.
+    one is their default. Whether someone is an admin is set for
+    each service, so an admin of one is not an admin of another. An
+    admin and a member of a service both get the role CHAT in each
+    of their tenancy groups; signed in on the service's admin page,
+    an admin gets every role it declares there, and a member gets no
+    more than CHAT. A change the owner makes reaches a person's
+    token the next time it is renewed, and someone who may no longer
+    use the service, or is in no tenancy group any more, then gets
+    no token. When the membership service can't answer, the sign-in
+    or renewal fails and says to try again: it never goes through
+    with older or guessed tenancy groups. The service's script keeps
+    working then, with its one fixed tenancy group.
   invited-by: >
     For every person it is recorded who invited them, by which code
     or address, and when, from the first person on. That is written
@@ -33,11 +34,11 @@ memberships:
     in. Or they give the person an invite code, which the person
     types once, on a screen that asks for it when they first sign in
     to a service they can't use yet, whichever way they sign in.
-    Either way the owner has chosen which services it opens and
-    whether the person is an admin or a member. They join the one
-    tenancy group there is, without the owner having to pick it.
-    From then on the person is known by the account they signed in
-    with and not by its address, so someone who gets the address
+    Either way the owner has chosen which services it opens, and for
+    each whether the person is an admin or a member of it. They join
+    the one tenancy group there is, without the owner having to pick
+    it. From then on the person is known by the account they signed
+    in with and not by its address, so someone who gets the address
     later doesn't get in as them, and a login of any other kind that
     gives the same address never does. A code works for one person,
     and stops working after 30 days or when the owner withdraws it;
@@ -74,14 +75,14 @@ memberships:
     group, adds people by address, makes and withdraws invite codes,
     sees who belongs where, who may use which service and which
     codes and addresses are still waiting, changes someone between
-    admin and member, makes a code that adds a way to sign in to
-    someone's account, takes one off again, and takes a person out
-    of a tenancy group or a service. A code is shown once, when it
-    is made, and is never kept in a form that would let someone who
-    reads the database use it. Nobody else can see or change any of
-    it, whatever tenancy group they are an admin of. The owner can
-    always get in there, even when every other service's sign-in is
-    failing.
+    admin and member of a service, makes a code that adds a way to
+    sign in to someone's account, takes one off again, and takes a
+    person out of a tenancy group or a service. A code is shown
+    once, when it is made, and is never kept in a form that would
+    let someone who reads the database use it. Nobody else can see
+    or change any of it, whatever service they are an admin of. The
+    owner can always get in there, even when every other service's
+    sign-in is failing.
   several-ways-to-sign-in: >
     A person has one account, which is who they are to every
     service, with their profile, tenancy groups and history on it.

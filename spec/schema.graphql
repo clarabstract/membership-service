@@ -36,8 +36,8 @@ enum Role {
   OWNER
 }
 
-enum MembershipRole
-  @spec(path: "entities.membership.properties.role") {
+enum ServiceAccessRole
+  @spec(path: "entities.service-access.properties.role") {
   ADMIN
   MEMBER
 }
@@ -120,13 +120,13 @@ type Membership @spec(path: "entities.membership") {
   id: ID!
   person: Person!
   tenancyGroup: TenancyGroup!
-  role: MembershipRole!
 }
 
 type ServiceAccess @spec(path: "entities.service-access") {
   id: ID!
   person: Person!
   service: Service!
+  role: ServiceAccessRole!
 }
 
 type Invite @spec(path: "entities.invite") {
@@ -136,8 +136,9 @@ type Invite @spec(path: "entities.invite") {
   status: InviteStatus!
   services: [Service!]!
     @spec(path: "entities.invite.definitions.services-opened")
+  adminServices: [Service!]!
+    @spec(path: "entities.invite.definitions.services-as-admin")
   tenancyGroup: TenancyGroup!
-  role: MembershipRole!
   madeBy: InviteMadeBy!
   madeByPerson: Person
   madeAt: DateTime!
@@ -153,11 +154,13 @@ type AccountCode @spec(path: "entities.account-code") {
 }
 
 """
-Who a sign-in is: `userId` is the person, and `tenancyGroups` are
+Who a sign-in is: `userId` is the person, `role`
+is theirs in the service signed in to, and `tenancyGroups` are
 those they work in through the service signed in to, at least one.
 """
 type SignIn @spec(path: "sign-in-answer:value-types.sign-in") {
   userId: ID!
+  role: ServiceAccessRole!
   defaultTenancyGroupId: ID!
   tenancyGroups: [SignInTenancyGroup!]!
 }
@@ -166,7 +169,6 @@ type SignInTenancyGroup
   @spec(path: "sign-in-answer:value-types.sign-in-tenancy-group") {
   tenancyGroupId: ID!
   name: String!
-  role: MembershipRole!
 }
 
 type ServicePage {
@@ -423,6 +425,7 @@ type Query {
     @spec(
       applies: [
         "entities.invite.definitions.services-opened"
+        "entities.invite.definitions.services-as-admin"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -449,6 +452,7 @@ type Query {
     @spec(
       applies: [
         "entities.invite.definitions.services-opened"
+        "entities.invite.definitions.services-as-admin"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -588,16 +592,16 @@ type Mutation {
   when an invite for the same address still waits: withdraw that one
   first.
 
-  `services` are the ones it opens, at least one. The person joins
-  `tenancyGroup`. Leave it out when there is only one tenancy group;
-  with none or several that is refused. No service, or a value that
-  breaks its format, is bad input.
+  `services` are the ones it opens, at least one and none twice, each
+  with the person's role there. The person joins `tenancyGroup`.
+  Leave it out when there is only one tenancy group; with none or
+  several that is refused. No service, or a value that breaks its
+  format, is bad input.
   """
   addPersonByAddress(
     address: String!
-    services: [ID!]!
+    services: [ServiceWithRole!]!
     tenancyGroup: ID
-    role: MembershipRole! = MEMBER
   ): AddPersonByAddressPayload!
     @effect(kind: WRITE)
     @allow(roles: [OWNER])
@@ -626,16 +630,16 @@ type Mutation {
   because the code would be kept with the key. If an answer is lost,
   its code is on the list, seen by nobody: withdraw it.
 
-  `services` are the ones it opens, at least one. The person joins
-  `tenancyGroup`. Leave it out when there is only one tenancy group;
-  with none or several that is refused. No service, or a value that
-  breaks its format, is bad input.
+  `services` are the ones it opens, at least one and none twice, each
+  with the person's role there. The person joins `tenancyGroup`.
+  Leave it out when there is only one tenancy group; with none or
+  several that is refused. No service, or a value that breaks its
+  format, is bad input.
   """
   createInviteCode(
     intendedFor: String!
-    services: [ID!]!
+    services: [ServiceWithRole!]!
     tenancyGroup: ID
-    role: MembershipRole! = MEMBER
   ): CreateInviteCodePayload!
     @effect(kind: WRITE, idempotent: true)
     @allow(roles: [OWNER])
@@ -762,27 +766,6 @@ type Mutation {
     )
 
   """
-  Makes a member an admin of their tenancy group, or an admin a
-  member. A tenancy group may be left with no admin.
-  """
-  changeMemberRole(
-    id: ID!
-    role: MembershipRole!
-      @spec(path: "entities.membership.properties.role")
-  ): ChangeMemberRolePayload!
-    @effect(kind: WRITE, idempotent: true)
-    @allow(roles: [OWNER])
-    @spec(
-      changes: [
-        "entities.membership.properties.role"
-      ]
-      serves: [
-        "framework-runtime:requirements.memberships.owner-manages"
-        "framework-runtime:requirements.memberships.current-groups-in-token"
-      ]
-    )
-
-  """
   Takes a person out of a tenancy group. If it was their default, the
   one they joined first among the rest becomes it. Out of their last
   one, they can't use any service until a new invite lets them in.
@@ -805,11 +788,13 @@ type Mutation {
 
   """
   Lets a person use one more service, with the tenancy groups they
-  already have. When they may use it already, nothing changes.
+  already have. When they may use it already, nothing changes, and
+  they keep the role they had.
   """
   allowService(
     person: ID!
     service: ID!
+    role: ServiceAccessRole! = MEMBER
   ): AllowServicePayload!
     @effect(kind: WRITE, idempotent: true)
     @allow(roles: [OWNER])
@@ -820,6 +805,28 @@ type Mutation {
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
         "framework-runtime:requirements.memberships.one-sign-in"
+      ]
+    )
+
+  """
+  Makes a person an admin of one service, or a member. Their roles in
+  other services are left as they are. A service may be left with no
+  admin.
+  """
+  changeServiceRole(
+    id: ID!
+    role: ServiceAccessRole!
+      @spec(path: "entities.service-access.properties.role")
+  ): ChangeServiceRolePayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      changes: [
+        "entities.service-access.properties.role"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
       ]
     )
 
@@ -866,16 +873,16 @@ type Mutation {
     )
 
   """
-  Says who a sign-in to a service is and which tenancy groups they
-  work in there, as things are at this moment. For the membership
-  Action only.
+  Says who a sign-in to a service is, their role in that service and
+  which tenancy groups they work in there, as things are at this
+  moment. For the membership Action only.
 
   When an invite by address waits for `email`, it is used first. A
   sign-in that belongs to nobody becomes a new person, never another
   way in to someone else's account. The person joins the tenancy
-  group and may use the services the invite opens. Someone who is in
-  the tenancy group already keeps their role. If that doesn't open
-  the service signed in to, nothing changes and the invite still
+  group and may use the services the invite opens. Someone who may
+  use one of them already keeps their role there. If that doesn't
+  open the service signed in to, nothing changes and the invite still
   waits.
 
   A sign-in that belongs to nobody but has an address that is some
@@ -1052,6 +1059,11 @@ type Mutation {
     )
 }
 
+input ServiceWithRole {
+  service: ID!
+  role: ServiceAccessRole! = MEMBER
+}
+
 type AddServicePayload {
   service: Service
   errors: [AddServiceError!]!
@@ -1135,13 +1147,6 @@ type RenamePersonPayload {
 
 union RenamePersonError = NotFound
 
-type ChangeMemberRolePayload {
-  membership: Membership
-  errors: [ChangeMemberRoleError!]!
-}
-
-union ChangeMemberRoleError = NotFound
-
 type RemoveMemberPayload {
   id: ID
   errors: [RemoveMemberError!]!
@@ -1155,6 +1160,13 @@ type AllowServicePayload {
 }
 
 union AllowServiceError = NotFound
+
+type ChangeServiceRolePayload {
+  serviceAccess: ServiceAccess
+  errors: [ChangeServiceRoleError!]!
+}
+
+union ChangeServiceRoleError = NotFound
 
 type RemoveServiceAccessPayload {
   id: ID
