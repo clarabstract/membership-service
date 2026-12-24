@@ -78,15 +78,17 @@ memberships:
     sees who belongs where, who may use which service and which
     codes and addresses are still waiting, changes someone between
     admin and member of a service, makes a code that adds a way to
-    sign in to someone's account, takes one off again, and takes a
-    person out of a tenancy group or a service. When a service moves
-    over from the stub, the owner can give the tenancy group and
-    their own account the IDs its data already has. A code is shown
-    once, when it is made, and is never kept in a form that would
-    let someone who reads the database use it. Nobody else can see
-    or change any of it, whatever service they are an admin of. The
-    owner can always get in there, even when every other service's
-    sign-in is failing.
+    sign in to someone's account, takes one off again, lets go of
+    one so that it can be used for somebody else, puts a person in a
+    tenancy group, and takes them out of it or of a service. Taking
+    a person out altogether also ends every address and account code
+    still waiting for them. When a service moves over from the stub,
+    the owner can give the tenancy group and their own account the
+    IDs its data already has. A code is shown once, when it is made,
+    and is never kept in a form that would let someone who reads the
+    database use it. Nobody else can see or change any of it,
+    whatever service they are an admin of. The owner can always get
+    in there, even when every other service's sign-in is failing.
   several-ways-to-sign-in: >
     A person has one account, which is who they are to every
     service, with their profile, tenancy groups and history on it.
@@ -107,7 +109,11 @@ memberships:
     it never becomes a second account. An address counts only once
     it is verified, and someone who signs up with an email address
     and a password gets in nowhere until they have verified it. An
-    address stays with its account when that account is removed.
-    Such a code works once and for one day, only for a sign-in that
-    belongs to no account yet. A way to sign in can be taken off an
-    account again, but not the last one, and then it gets nobody in.
+    address stays with its account when that account is removed,
+    unless the owner lets go of it on purpose, such as after the
+    wrong person used a code. Someone in no account yet gets in
+    nowhere with an address that isn't verified, even with a good
+    code. Such a code works once and for one day, only for a sign-in
+    that belongs to no account yet. A way to sign in can be taken
+    off an account again, but not the last one, and then it gets
+    nobody in.
