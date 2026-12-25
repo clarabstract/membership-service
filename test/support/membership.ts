@@ -21,8 +21,9 @@ export interface MembershipDatabase {
 /** A new database, set up by the deployment setup's own steps: migrations, key table, login, its settings and rights. */
 export async function createDatabase(server: ServerRole): Promise<MembershipDatabase> {
   const { port, user, password } = server;
+  // `prepare` as the setup has it: it clears the session after each migration, prepared statements included.
   const connect = (database: string) =>
-    postgres({ host: '127.0.0.1', port, database, username: user, password, max: 1, onnotice: () => {} });
+    postgres({ host: '127.0.0.1', port, database, username: user, password, max: 1, prepare: false, onnotice: () => {} });
   const name = `membership_${randomBytes(6).toString('hex')}`;
   const maintenance = connect('postgres');
   await maintenance.unsafe(`create database ${name}`);

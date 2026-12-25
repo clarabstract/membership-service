@@ -27,7 +27,7 @@ describe('the deployment setup', () => {
   });
 
   it('takes the migrations', async () => {
-    assert.deepEqual((await readMigrationFiles(PACKAGE_FOLDER)).map((file) => file.name), ['0001-initial.sql']);
+    assert.deepEqual((await readMigrationFiles(PACKAGE_FOLDER)).map((file) => file.name), ['0001-initial.sql', '0002-approved-contract.sql']);
   });
 
   it('starts it in production with the settings it gives, and is answered 401 without a token', async () => {

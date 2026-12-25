@@ -1,57 +1,76 @@
-import { domainToASCII } from 'node:url';
 import { BadInputError } from 'service-surfaces-host';
 
+// Lengths are counted as JavaScript counts them, as the contract says for a name.
 const LONGEST_NAME = 64;
 const LONGEST_ADDRESS = 254;
 const LONGEST_ID = 500;
 
-const LINE_BREAK_OR_CONTROL = /[\p{Cc}\p{Zl}\p{Zp}\p{Cs}]/u;
+/** Line breaks, control characters, lone surrogates and blanks that no property of Unicode's tells apart. */
+const NEVER = String.raw`\p{Cc}\p{Zl}\p{Zp}\p{Cs}\u2800\uFFF9-\uFFFB`;
 /** Text-direction marks among them. The joiners and variation selectors only change how the characters beside them are drawn. */
-const INVISIBLE = /[\p{Default_Ignorable_Code_Point}--[\p{Join_Control}\p{Variation_Selector}]]/v;
-const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u;
+const NOT_IN_NAMES = new RegExp(String.raw`[${NEVER}[\p{Default_Ignorable_Code_Point}--[\p{Join_Control}\p{Variation_Selector}]]]`, 'v');
+const NOT_IN_ADDRESSES = new RegExp(String.raw`[${NEVER}\s\p{Default_Ignorable_Code_Point}]`, 'v');
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 
 /**
  * A name as it is saved.
  *
  * @spec(entities.tenancy-group.properties.name)
+ * @spec(entities.service.properties.name)
+ * @spec(entities.person.properties.name)
+ * @spec(entities.invite.properties.intended-for)
  */
 export function savedName(given: string, argument = 'name'): string {
   const name = given.normalize('NFC').trim();
   const refuse = (why: string) => new BadInputError(`\`${argument}\` ${why}.`);
-  if (LINE_BREAK_OR_CONTROL.test(name)) throw refuse('holds a line break or a control character');
-  if (INVISIBLE.test(name)) throw refuse('holds an invisible character');
-  if (!VISIBLE.test(name)) throw refuse('holds nothing visible');
-  if ([...name].length > LONGEST_NAME) throw refuse(`is over ${LONGEST_NAME} characters`);
+  if (NOT_IN_NAMES.test(name)) throw refuse('holds a line break, a control character or an invisible character');
+  if (!VISIBLE.test(name)) throw refuse('holds no letter, number, punctuation mark or symbol');
+  if (name.length > LONGEST_NAME) throw refuse(`is over ${LONGEST_NAME} characters`);
   return name;
 }
-
-/** `domainToASCII` would cut a domain short at the first four of these, and decode what follows a `%`. */
-const ADDRESS = /^([^\s\p{C}@]+)@([^\s\p{C}@/\\?#%]+)$/u;
 
 /**
  * An address in the form addresses are saved and compared in, or undefined
  * when it isn't one. The database compares what this gives as it is.
  *
- * @spec(entities.person.definitions.addresses)
+ * @spec(entities.person-address.identity)
+ * @spec(entities.address-verification.properties.address)
  */
 export function comparedAddress(given: string | null | undefined): string | undefined {
-  const [, local, domain] = ADDRESS.exec(given?.trim().toLowerCase().normalize('NFC') ?? '') ?? [];
-  if (local === undefined || domain === undefined) return undefined;
-  const ascii = domainToASCII(domain).replace(/\.$/, '');
-  const address = `${local}@${ascii}`;
-  return ascii === '' || [...address].length > LONGEST_ADDRESS ? undefined : address;
+  // By Unicode's own mapping, whatever language this computer is set to.
+  const address = given?.toLowerCase() ?? '';
+  const isOne = address.length <= LONGEST_ADDRESS && /^[^@]+@[^@]+$/.test(address) && !NOT_IN_ADDRESSES.test(address);
+  return isOne ? address : undefined;
+}
+
+/** An address that has to be there. */
+export function requiredAddress(given: string): string {
+  const address = comparedAddress(given);
+  if (address === undefined) throw new BadInputError("`address` isn't an email address.");
+  return address;
 }
 
 /** An issuer, a subject or an audience, which are compared exactly as given. */
-export function checkedId(value: string, argument: string): string {
-  if (value === '' || [...value].length > LONGEST_ID) {
+function checkedId(value: string, argument: string): string {
+  if (value === '' || value.length > LONGEST_ID) {
     throw new BadInputError(`\`${argument}\` has to have 1 to ${LONGEST_ID} characters.`);
   }
+  // The driver would replace a lone surrogate, and two different values would be saved as the same.
+  if (!value.isWellFormed()) throw new BadInputError(`\`${argument}\` holds half a character.`);
   return value;
 }
 
 /** @spec(entities.service.properties.audience) */
-export function savedAudience(value: string): string {
-  if (/[\s\p{C}]/u.test(value)) throw new BadInputError('`audience` holds white space or a control character.');
+export function checkedAudience(value: string): string {
+  if (/[\s\p{White_Space}]/u.test(value)) throw new BadInputError('`audience` holds white space.');
   return checkedId(value, 'audience');
+}
+
+/** @spec(entities.sign-in-method.properties.issuer) */
+export const checkedIssuer = (value: string): string => checkedId(value, 'issuer');
+
+/** @spec(entities.sign-in-method.properties.subject) */
+export function checkedSubject(value: string): string {
+  if (!/^[^|]+\|./su.test(value)) throw new BadInputError('`subject` has to be a provider, a "|" and an ID.');
+  return checkedId(value, 'subject');
 }
