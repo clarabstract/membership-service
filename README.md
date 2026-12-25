@@ -54,8 +54,8 @@ when it is next renewed.
 
 ## Codes
 
-A code is typed by somebody who isn't let in yet. Capitals, spaces and hyphens
-don't matter, O is read as 0, and I and L as 1.
+A code is typed by somebody who isn't let in yet. Capitals, white space
+and any kind of dash don't matter, O is read as 0, and I and L as 1.
 
 | Code | What it does | Works |
 | --- | --- | --- |

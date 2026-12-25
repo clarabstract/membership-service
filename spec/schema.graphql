@@ -1238,8 +1238,9 @@ type Mutation {
   Of two sign-ins using one code at the same moment, one gets in and
   the other is refused.
 
-  In `code`, capitals, spaces and hyphens don't matter, O is read as
-  0, and I and L as 1. A code in any other form is refused like an
+  In `code`, capitals don't matter, nor does any white space or any
+  kind of dash, such as one that pasting put for a hyphen. O is read
+  as 0, and I and L as 1. A code in any other form is refused like an
   unknown one.
 
   `audience` is the one the issuer is issuing this token for, as the

@@ -88,6 +88,8 @@ describe('a typed code', () => {
         (await make()).replaceAll(/[- ]/g, ''),
         ` ${(await make()).replaceAll('-', ' ')} `,
         (await make()).split('').join('-'),
+        (await make()).replaceAll('-', '\u2013'),
+        `\t${(await make()).replaceAll('-', '\u2014')}\u00a0\n`,
         (await having('0')).replaceAll('0', 'O'),
         (await having('0')).replaceAll('0', 'o'),
         (await having('1')).replaceAll('1', 'I'),
