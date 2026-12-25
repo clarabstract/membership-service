@@ -20,9 +20,10 @@
     "spec/entities"
   ],
   "scripts": {
-    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "build": "npm run lint && node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "prepare": "npm run build",
     "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint src scripts --max-warnings 0",
     "start": "node dist/start.js",
     "serve-locally": "node scripts/serve-locally.ts",
     "test": "npm run build && npm run typecheck && node --test --test-global-setup=test/support/postgres-server.ts \"test/**/*.test.ts\""
@@ -33,9 +34,11 @@
   "devDependencies": {
     "@types/node": "24.19.5",
     "embedded-postgres": "18.7.0-beta.19",
+    "eslint": "10.17.0",
     "jwt-tenant-auth": "file:../jwt-tenant-auth",
     "postgres": "4.1.1",
     "service-deployment-setup": "file:../service-deployment-setup",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0"
   }
 }

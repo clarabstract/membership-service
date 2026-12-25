@@ -1,6 +1,7 @@
 // Runs the service on this computer with nobody in it, a Postgres of its
 // own and a stand-in for the sign-in, and prints how to call it.
 // Everything it makes is gone once it stops.
+import { once } from 'node:events';
 import { startMembership } from '../test/support/membership.ts';
 import { startPostgres } from '../test/support/postgres-server.ts';
 
@@ -19,8 +20,7 @@ export ACTION_TOKEN=${await membership.token('action', aDay)}
 
 Ctrl+C stops it.`);
 
-process.once('SIGINT', async () => {
-  await membership.close();
-  await postgres.stop();
-  process.exit();
-});
+await once(process, 'SIGINT');
+await membership.close();
+await postgres.stop();
+process.exit();
