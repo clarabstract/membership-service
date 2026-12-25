@@ -325,6 +325,10 @@ entities.person-address:
   origin: own
   added: >-
     an address is a record of its own, kept as let go after the owner lets go of it; lower case by Unicode's own mapping and otherwise exact, as security condition 3 has it; it stays when the way to sign in that brought it is taken off; the loser of a race is treated as if it had been taken before
+entities.invite.definitions.services-opened:
+  origin: own
+  added: >-
+    nothing a caller sees: it says what the field Invite.services holds, because the runner starts no service whose schema has an entity field that the entity doesn't list
 entities.invited-service:
   origin: own
   added: >-

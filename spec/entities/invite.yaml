@@ -177,6 +177,13 @@ rules:
       opened, and whom it let in, can always be read.
     serves:
       - framework-runtime:requirements.memberships.invited-by
+definitions:
+  services-opened:
+    kind: measure
+    definition: >
+      Every {entities.invited-service} of the invite.
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
 history:
   retention: >
     for as long as the membership service runs, so that who let whom

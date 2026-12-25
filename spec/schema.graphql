@@ -142,6 +142,7 @@ type Invite @spec(path: "entities.invite") {
   wayIn: InviteWayIn!
   status: InviteStatus!
   services: [InvitedService!]!
+    @spec(path: "entities.invite.definitions.services-opened")
   personId: ID
   madeAt: DateTime!
   lapsesAt: DateTime!
