@@ -1,5 +1,6 @@
 # Where each item of the spec came from. See the spec-component skill's
-# SKILL.md, "Provenance record". The owner has approved none of it yet.
+# SKILL.md, "Provenance record". The owner finished their review of the
+# draft on 2026-12-25. Two follow-up reviews changed details after that.
 schema:
   origin: own
   added: >-
@@ -7,7 +8,7 @@ schema:
 entities.tenancy-group:
   origin: own
   added: >-
-    there is one at most and the owner makes it; the 1 to 64 character format of a name; kept for good
+    there is one at most and the owner makes it; the format of a name, never looser than the token's check of it: 1 to 64 long as JavaScript counts it, at least one letter, number, punctuation mark or symbol, and no invisible blanks at all; kept for good
 entities.tenancy-group.rules.chosen-id:
   origin: own
   added: >-
@@ -28,22 +29,10 @@ entities.person.rules.keeps-a-way-in:
   origin: own
   added: >-
     it holds for a removed person too
-entities.person.rules.own-addresses:
-  origin: own
-  added: >-
-    an address stays also when the way to sign in that brought it is taken off; the loser of a race is treated as if the address had been taken before
-entities.person.rules.let-go-when-removed:
-  origin: own
-  added: >-
-    nothing but the wording
 entities.person.rules.removal-ends-waiting:
   origin: own
   added: >-
-    nothing but the wording
-entities.person.definitions.addresses:
-  origin: own
-  added: >-
-    lower case by Unicode's own mapping; otherwise exact, as security condition 3 has it, so composed and decomposed characters and the two spellings of a domain are different addresses
+    an address that was let go of isn't the person's any more, so an invite for it still waits
 entities.membership:
   origin: own
   added: >-
@@ -139,7 +128,7 @@ schema.Mutation.addPersonByAddress:
 schema.Mutation.createInviteCode:
   origin: own
   added: >-
-    replacedInvite; a repeat replaces the waiting code, so that no idempotency key row ever holds a code; the idempotent mark is there for that, although a repeat gives another code
+    replacedInvite; a service given twice is bad input; intendedFor is only a label for the owner, and on an invite by address it holds the address; declared destructive, because it ends the code it replaces; a repeat replaces the waiting code, so that no idempotency key row ever holds a code; the idempotent mark is there for that, although a repeat gives another code
 schema.Mutation.withdrawInvite:
   origin: own
   added: >-
@@ -147,7 +136,7 @@ schema.Mutation.withdrawInvite:
 schema.Mutation.createAccountCode:
   origin: own
   added: >-
-    declared idempotent for the same reason as createInviteCode; one can be made for a removed person
+    declared idempotent and destructive for the same reasons as createInviteCode; one can be made for a removed person
 schema.Mutation.withdrawAccountCode:
   origin: own
   added: >-
@@ -171,7 +160,7 @@ schema.Mutation.removeServiceAccess:
 schema.Mutation.removePerson:
   origin: own
   added: >-
-    nothing beyond the plan but that invite codes aren't tied to a person
+    nothing beyond the plan but that invite codes aren't tied to a person, and that an invite for an address let go of still waits
 schema.Mutation.recordVerifiedAddress:
   origin: own
   added: >-
@@ -214,8 +203,8 @@ entities.sign-in-method:
 entities.account-code:
   origin: specialist
   specialist: security
-  decision: "an account code adds only a sign-in that belongs to nobody and never puts one back"
-  why: "the plan says so; of the two reviews one would have allowed it, with a change to the plan, and the stricter one was taken"
+  decision: "an account code adds only a sign-in that belongs to nobody and never puts one back; it is refused while an invite waits for an address once let go of from its person"
+  why: "the plan says the first; joining a new holder's sign-in to the old account is for good, while a refusal can be tried again"
   checked:
     - "entities.account-code.rules.only-a-new-way"
     - "framework-runtime:requirements.memberships.several-ways-to-sign-in"
@@ -232,21 +221,14 @@ entities.invite.rules.address-ends-waiting:
 entities.invite.rules.not-for-last-holder:
   origin: specialist
   specialist: security
-  decision: "an invite for an address that was let go of is never used for the person it was let go from, and the address doesn't go back to them while it waits"
-  why: "otherwise the last holder could take the address back and lock the new one out"
+  decision: "an invite for an address that was let go of is never used for any person it was ever let go from, and the address goes back to none of them while it waits, by an account code either"
+  why: "otherwise a former holder could take the address back and lock the new one out"
   checked:
     - "schema.Mutation.releaseAddress"
+    - "schema.Mutation.resolveSignIn"
+    - "schema.Mutation.useSignInCode"
     - "entities.invite"
-  date: 2026-12-24
-schema.Mutation.releaseAddress:
-  origin: specialist
-  specialist: security
-  decision: "only the address is let go of and the sign-ins stay bound; what our message verified of it for that person is removed, so an old check can't bring it back"
-  why: "a check from years ago would let the last holder take the address back"
-  checked:
-    - "schema.Mutation.releaseAddress"
-    - "entities.address-verification"
-  date: 2026-12-24
+  date: 2026-12-25
 entities.address-verification.definitions.verified-address:
   origin: specialist
   specialist: security
@@ -326,24 +308,6 @@ finding:live-account-address-cannot-be-freed:
     - spec/entities
   date: 2026-12-24
   of: e_P0RnxWlxu8Sn5i
-schema.Mutation.useSignInCode:
-  origin: specialist
-  specialist: security
-  decision: "a sign-in without a verified address hears that before the code is read, and every refusal after it is one CodeRefused; an address invite it could use goes with an invite code"
-  why: "neither answer says anything about the code"
-  checked:
-    - "schema.Mutation.useSignInCode"
-    - "membership-service-security-2 conditions 4, 5 and 10"
-  date: 2026-12-24
-schema.Mutation.resolveSignIn:
-  origin: specialist
-  specialist: security
-  decision: "providerVouches is relied on, but not for a password; audience and sign-in come from the issuer's record; the address match stays inside InviteNeeded"
-  why: "conditions 6, 9 and 15 hold, and the Action needs no read scope"
-  checked:
-    - "schema.Mutation.resolveSignIn"
-    - "membership-service-security-2 conditions 6, 9, 12, 15, 17 and 24"
-  date: 2026-12-24
 schema.Mutation.endSignInMethod:
   origin: specialist
   specialist: security
@@ -356,4 +320,75 @@ schema.Mutation.endSignInMethod:
 entities.address-verification:
   origin: own
   added: >-
-    the format of an address, at most 254 characters with one @ and no white space; kept also for a sign-in that never got in, until the owner lets go of the address; recording one again keeps the first time
+    the format of an address, at most 254 characters with one @, no white space and, as security decided on 2026-12-25, no invisible or direction characters; kept also for a sign-in that never got in, until the owner lets go of the address; recording one again keeps the first time
+entities.person-address:
+  origin: own
+  added: >-
+    an address is a record of its own, kept as let go after the owner lets go of it; lower case by Unicode's own mapping and otherwise exact, as security condition 3 has it; it stays when the way to sign in that brought it is taken off; the loser of a race is treated as if it had been taken before
+entities.invited-service:
+  origin: own
+  added: >-
+    a service that an invite opens, with its role, is a record of its own; none is added, changed or taken away once the invite is made
+entities.tenancy-group.rules.removed-only-unused:
+  origin: own
+  added: >-
+    the group can be removed, but only until the first invite is made, whatever became of that invite
+schema.Query.personAddress:
+  origin: own
+  added: >-
+    read by ID
+schema.Query.personAddresses:
+  origin: own
+  added: >-
+    the filter; those that were let go of are listed
+schema.Mutation.removeTenancyGroup:
+  origin: own
+  added: >-
+    the whole operation, so that a missing or mistyped ID can be put right before the first invite
+schema.Mutation.releaseAddress:
+  origin: own
+  added: >-
+    it takes the address by its own ID; the address stays on the list, let go; one that was let go of already is refused as such, its person removed or not; the advice to withdraw a waiting invite before giving the address back
+  specialist-review:
+    specialist: security
+    outcome: decided
+    decision: "only the address is let go of and the sign-ins stay bound; what our message verified of it for that person is removed, so an old check can't bring it back"
+    why: "a check from years ago would let the last holder take the address back"
+    checked:
+      - "schema.Mutation.releaseAddress"
+      - "entities.address-verification"
+    date: 2026-12-24
+schema.Mutation.resolveSignIn:
+  origin: own
+  added: >-
+    addressUnverified in the answer, true when the address isn't verified for this sign-in, whoever has it, as security decided on 2026-12-25; the person gets in either way and nothing says they have to be asked
+  specialist-review:
+    specialist: security
+    outcome: decided
+    decision: "providerVouches is relied on, but not for a password; audience and sign-in come from the issuer's record; the address match stays inside InviteNeeded"
+    why: "conditions 6, 9 and 15 hold, and the Action needs no read scope"
+    checked:
+      - "schema.Mutation.resolveSignIn"
+      - "membership-service-security-2 conditions 6, 9, 12, 15, 17 and 24"
+    date: 2026-12-24
+schema.Mutation.useSignInCode:
+  origin: own
+  added: >-
+    addressUnverified in the answer, meaning what it does in resolveSignIn, as security changed it on 2026-12-25
+  specialist-review:
+    specialist: security
+    outcome: decided
+    decision: "a sign-in without a verified address hears that before the code is read, and every refusal after it is one CodeRefused; an address invite it could use goes with an invite code"
+    why: "neither answer says anything about the code"
+    checked:
+      - "schema.Mutation.useSignInCode"
+      - "membership-service-security-2 conditions 4, 5 and 10"
+    date: 2026-12-24
+schema.Query.invitedService:
+  origin: own
+  added: >-
+    read by ID
+schema.Query.invitedServices:
+  origin: own
+  added: >-
+    the filters; an invite also lists its own services
