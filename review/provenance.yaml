@@ -4,7 +4,7 @@
 schema:
   origin: own
   added: >-
-    the role OWNER; CHAT may do nothing; which provider an account signs in with is answered by resolveSignIn and not by an operation of its own, because the Action's credential holds the write scope alone and a query would need the read scope
+    the role OWNER; CHAT may do nothing; which provider an account signs in with is answered by resolveSignIn and not by an operation of its own, because the Action needs only the write scope and a query would need the read scope; its credential gets both for now, as the deployment setup can't give write alone, and read reaches nothing because every query is for OWNER only
 entities.tenancy-group:
   origin: own
   added: >-
@@ -396,3 +396,13 @@ schema.Query.invitedServices:
   origin: own
   added: >-
     the filters; an invite also lists its own services
+finding:deploy-steps-leave-action-read-only:
+  origin: specialist
+  specialist: security
+  decision: upheld; the README tells the owner to set script.access to read-and-write; the setup learns write alone after the first deployment, or before any query here allows SCRIPT
+  why: with SCRIPT as its only role the read scope reaches no stored record, so write alone would be a second wall and closes no hole that is open today
+  checked:
+    - schema
+    - schema.Mutation.resolveSignIn
+  date: 2026-12-25
+  of: Xk4Y1vyG5ZOqfrLM
