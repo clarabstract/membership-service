@@ -1665,6 +1665,31 @@
       "level": "skip",
       "route": "reviewer",
       "step": 4
+    },
+    "entities.invite.definitions.services-opened": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "Which services an invite opens is the plan's; naming the list as a definition of its own is added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "It says only what the field already held, and the record gives the reason"
+        },
+        "impact": {
+          "value": "low",
+          "why": "No caller sees a difference"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Bookkeeping the framework asks for"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
     }
   }
 }
