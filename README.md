@@ -90,14 +90,17 @@ another and you take the old one off.
 
 ## Undo a mistake
 
-**The wrong person used an invite code.** `removePerson`. Their address stays with
-the removed account. To let somebody else use it, `releaseAddress`.
+**The wrong person used an invite code.** If the code made them a new person,
+`removePerson`. Their address stays with the removed account. To let somebody else
+use it, `releaseAddress`. If they were here already, `removeServiceAccess` for each
+service they couldn't use before; if you had removed them, `removePerson` again.
 
 **The wrong person typed an account code.** `endSignInMethod` on the way they
-added. If their address became the account's (see `personAddresses`), also
-`removePerson`, `releaseAddress` for that address, and `allowService` for each
-service the person had. They can then be invited as themselves, with that address
-and another sign-in.
+added. If their address became the account's (see `personAddresses`), first write
+down the account's `serviceAccesses` with their roles, because `removePerson`
+deletes them. Then `removePerson`, `releaseAddress` for that address, and
+`allowService` for each service on your list, with its role. They can then be
+invited as themselves, with that address and another sign-in.
 
 **To give a released address back** to the person who had it, first withdraw any
 invite that waits for it. Until you do, a new sign-in with it either uses that
@@ -160,7 +163,7 @@ JSON-RPC error with code `-32009`, and its name is in
 | --- | --- |
 | `signIn` | Puts it in the token. |
 | `signIn` with `addressUnverified: true` | The same: the person is in. It may offer to verify the address, but not promise that it becomes theirs. |
-| `VerifiedAddressNeeded` | Asks them to verify the address with the provider and sign in again, or sends them a message, calls `recordVerifiedAddress` and calls again. A code wasn't looked at. |
+| `VerifiedAddressNeeded` | Sends a message to the address, calls `recordVerifiedAddress` once they typed back what it said, and calls again. For an email address and a password, nothing else works. With any other provider they can also verify the address there and sign in again, which is the only way when it gave no address. A code wasn't looked at. |
 | `InviteNeeded` with `existingAccountProvider` | Tells them they already have an account that signs in with that provider: they sign in that way, or type an account code made for it. |
 | `InviteNeeded` | Says they need an invite, and asks for a code. |
 | `CodeRefused` | Says the code can't be used. Nothing changed. |
@@ -174,8 +177,9 @@ in, so call `resolveSignIn` next.
 
 Needs Node 22.18 or later, and these packages in folders beside this one, since
 they aren't on npm: `service-surfaces-host`, `service-deployment-setup`,
-`jwt-tenant-auth` and the packages those name with `file:` in their
-`package.json`, each installed and built.
+`jwt-tenant-auth`, the packages those name with `file:` in their `package.json`,
+and the ones those name in turn, down to `pg-tenant-guard`. Each has to be
+installed and built.
 
 ```
 npm install
@@ -221,6 +225,11 @@ With [service-deployment-setup](../service-deployment-setup), after `npm run bui
 It gives the owner every role on the admin page, `SCRIPT` included, so that page
 also shows the four operations meant for the Action. Give the Action's credential
 `SCRIPT` alone. An applied migration can't be changed: add a new file.
+
+In the setup's config, set `script.access` to `read-and-write`, since `init`
+writes `read`: this is the Action's credential, and every call it makes needs
+`membership:write`. The setup can't give write alone yet. The read scope that
+comes with it opens nothing here, because every query is for `OWNER` only.
 
 ## Not verified
 

@@ -173,6 +173,8 @@ create table sign_in_method (
 -- @spec(entities.sign-in-method.identity)
 -- @spec(entities.person.identity)
 create unique index sign_in_method_same_sign_in on sign_in_method (tenant_id, text_hash(issuer), text_hash(subject));
+-- Finds a sign-in: the queries compare the subject itself, not its hash.
+create index sign_in_method_subject on sign_in_method (tenant_id, subject);
 create index sign_in_method_person on sign_in_method (tenant_id, person_id);
 
 -- @spec(entities.person-address)
@@ -208,6 +210,7 @@ create table address_verification (
 );
 -- @spec(entities.address-verification.identity)
 create unique index address_verification_same on address_verification (tenant_id, text_hash(issuer), text_hash(subject), address);
+create index address_verification_address on address_verification (tenant_id, address);
 
 -- @spec(entities.account-code)
 create table account_code (
