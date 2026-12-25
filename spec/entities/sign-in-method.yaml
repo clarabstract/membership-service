@@ -2,15 +2,15 @@ format: https://github.com/clarabstract/spec-component/blob/v0.5/references/enti
 entity: sign-in-method
 description: >
   One way a person signs in, such as with their Google account or
-  with an email address and a password. It is taken off by ending
-  it, let go for somebody else by releasing it, and never deleted.
+  with an email address and a password. The owner takes it off by
+  ending it. It is never deleted, and never becomes another person's.
 identity:
   same-when: >
     Two are the same when both {properties.issuer} and
     {properties.subject} are the same, character for character, even
-    at the same moment and also when one has ended. One that was
-    released doesn't count. So a sign-in belongs to one person at
-    most, until the owner releases it.
+    at the same moment and also when one has ended. So a sign-in
+    belongs to one person at most, for good. An address never makes
+    two the same.
   referred-to-as: >
     By the issuer's ID for it: "google-oauth2|1059".
   serves:
@@ -26,19 +26,21 @@ properties:
   provider:
     meaning: >
       which kind of account it is, as the issuer names it, such as
-      "google-oauth2" or "auth0"
+      "google-oauth2", "oauth2|discord" or "auth0", which is an email
+      address and a password
     type: short-text
     set-by: calculated
     calculated:
       rule: >
-        the part of {properties.subject} before its first "|"; empty
-        when it has none
+        the part of {properties.subject} before its first "|"; when
+        that is "oauth2" and a second "|" follows with at least one
+        character on both sides of it, everything before the second
       when: always
   verified-address:
     meaning: >
-      the last address the provider vouched for, in the form
-      addresses are compared in; only information, which lets nobody
-      in
+      the last verified address this way of signing in brought when it
+      got the person in, in the form addresses are compared in; it
+      lets nobody in, and may be another person's
     type: short-text
     required: true
     set-by: system
@@ -50,11 +52,19 @@ properties:
     type: short-text
     required: true
     changeable: false
+    limits:
+      format: 1 to 500 characters
   subject:
-    meaning: the issuer's own ID for the sign-in
+    meaning: >
+      the issuer's own ID for the sign-in: the provider, a "|", and
+      the provider's own ID for the account
     type: short-text
     required: true
     changeable: false
+    limits:
+      format: >
+        1 to 500 characters, with a "|" in it and at least one
+        character on both sides of the first
     sensitivity: personal
     sensitivity-category: account identifier
   added-at:
@@ -70,28 +80,18 @@ lifecycles:
     states:
       active: signing in this way is signing in as the person
       ended: >
-        taken off the account; it gets nobody in, and is still held
-        for this person
-      released: >
-        let go; it is nobody's, and whoever signs in with it may
-        become another person
+        taken off the account; it gets nobody in, now or later, and
+        is still held for this person
     transitions:
       end:
-        from: [states.active, states.ended]
+        from: states.active
         to: states.ended
-        serves:
-          - framework-runtime:requirements.memberships.several-ways-to-sign-in
-      release:
-        from: [states.active, states.ended, states.released]
-        to: states.released
         serves:
           - framework-runtime:requirements.memberships.owner-manages
           - framework-runtime:requirements.memberships.several-ways-to-sign-in
-      put-back:
-        from: states.ended
-        to: states.active
-        serves:
-          - framework-runtime:requirements.memberships.several-ways-to-sign-in
+    final: [states.ended]
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
 rules:
   added-by-code:
     rule: >

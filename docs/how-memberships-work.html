@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How memberships work</title>
+<meta name="claude:search" content="Diagrams of the membership service: how one person has one account across several services, the two kinds of invite, the account code that adds a way to sign in, and what happens step by step when someone signs in. A black, white and red explainer page to read beside the contract.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..112,400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0b0b0b,#f4f4f4);--soft:light-dark(#efefef,#222);--mid:light-dark(#5a5a5a,#b0b0b0);--red:light-dark(#d10027,#ff5a70)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,Arial,sans-serif;overflow-x:clip}
+main{max-width:1000px;margin:auto;padding:28px max(16px,4vw) 64px}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;font-weight:800;font-stretch:112%;margin:0 0 10px;text-wrap:balance}
+h2{font-size:clamp(23px,4vw,30px);line-height:1.15;font-weight:800;font-stretch:112%;border-top:6px solid;padding-top:14px;margin:56px 0 10px;text-wrap:balance}
+p{max-width:68ch;margin:0 0 14px}b{font-weight:700}
+small,.note{font-size:14px;color:var(--mid)}
+figure{margin:24px 0 0}figcaption{font-size:14px;color:var(--mid);margin-top:12px;max-width:68ch}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.box{border:2px solid;padding:10px;font-size:14px;line-height:1.35}
+.box b{display:block;font-size:16px}
+.box.no{border-style:dashed;color:var(--mid)}
+.who{background:var(--ink);color:var(--bg);padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:6px 24px;font-size:15px}
+.who strong{font-size:26px;line-height:1.1;font-weight:800;font-stretch:112%;grid-column:1/-1}
+.link{display:block;width:100%;height:44px;color:var(--ink)}
+.say{text-align:center;font-size:14px;font-weight:700;margin:0 auto;padding:2px 0}
+.yes{color:var(--red);font-weight:700}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.4;margin-top:18px}
+th,td{text-align:start;vertical-align:top;padding:12px 12px 12px 0;border-top:1px solid var(--mid)}
+thead th{font-size:14px;border-top:0;color:var(--mid);padding-block:0 8px}
+td:first-child b{display:block;font-size:17px}
+ol{list-style:none;margin:22px 0 0;padding:0}
+li.q{display:grid;grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr);align-items:center}
+li.q>div:first-child{border:2px solid;padding:12px}
+li.q>div:last-child{background:var(--soft);padding:12px}
+li.q>div.in:last-child{background:var(--ink);color:var(--bg)}
+.arr{text-align:center;font-size:13px;line-height:1.2;font-weight:700}
+li.down{padding:4px 0 4px 14px;font-size:14px;font-weight:700}
+li.q p{margin:4px 0 0;font-size:14px;line-height:1.4}
+ul{padding-left:20px;max-width:68ch;margin:0}ul li{margin-bottom:8px}
+code{font:13px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+@media(max-width:700px){.stack thead{display:none}.stack tr{display:grid;padding-block:12px;border-top:2px solid}.stack td{display:flow-root;border:0;padding:4px 0 4px 8em}.stack td:first-child{padding-left:0}.stack td:not(:first-child)::before{content:attr(data-l);float:left;width:7.5em;margin-left:-8em;color:var(--mid);font-size:14px}}
+@media(max-width:480px){.box{padding:8px 6px;font-size:13px}.box b{font-size:14px}li.q{grid-template-columns:minmax(0,1.15fr) 32px minmax(0,1fr);font-size:15px}li.q>div:first-child,li.q>div:last-child{padding:9px}}
+</style></head><body><main>
+
+<h1>One person, one account, a separate yes for each service</h1>
+<p>Follows the membership service's contract draft of 25 December 2026. Ann, Notes and Recipes are examples.</p>
+
+<figure aria-label="Several ways to sign in lead to one person, who has separate access to each service">
+<div class="three">
+<div class="box"><b>Google</b>first way in</div>
+<div class="box"><b>Discord</b>added with an account code</div>
+<div class="box"><b>Email and password</b>added the same way</div>
+</div>
+<svg class="link" viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true"><path d="M50 0V22H250V0M150 0V44" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+<div class="say">each signs in as the same person</div>
+<div class="who"><strong>Ann</strong>
+<span>One user ID, the same in every service</span>
+<span>In the one tenancy group, “Home”, which every service sees as the tenant</span>
+<span>On record for good: who invited them, by which invite, and when</span></div>
+<svg class="link" viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true"><path d="M150 0V22M50 44V22H250V44M150 22V44" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+<div class="three">
+<div class="box"><b>Wishlist</b><span class="yes">Admin</span><br>Every role on its admin page</div>
+<div class="box"><b>Notes</b><span class="yes">Member</span><br>The chat role only</div>
+<div class="box no"><b>Recipes</b>Not let in<br>Asked for a code</div>
+</div>
+<figcaption>Being in the tenancy group opens no service by itself. The owner opens each one, with its own role. A change reaches Ann the next time the token for that service is renewed.</figcaption>
+</figure>
+
+<h2>Two kinds of invite, and two things that aren't invites</h2>
+<p>Only the owner makes any of these. An invite opens one or more services, each as admin or member, and lets in one person.</p>
+<table class="stack"><thead><tr><th>What the owner does</th><th>Someone new</th><th>Someone already here</th><th>Someone removed</th><th>Works for</th></tr></thead><tbody>
+<tr><td><b>Invite by Google address</b>They sign in with that Google account. Nothing to type, and no email is sent.</td><td data-l="New">Becomes a person</td><td data-l="Already here">Adds its services, if it's their Google account and the address is new to us. An address we know is refused when you make the invite.</td><td data-l="Removed">Never lets them back in</td><td data-l="Works for">One use, 30 days</td></tr>
+<tr><td><b>Invite by code</b>They type it once, whichever way they sign in. Whoever types it first gets in. Its “intended for” is only the owner's label, but a new code with the same label and services ends the last one.</td><td data-l="New">Becomes a person</td><td data-l="Already here">Adds its services. Roles they have stay.</td><td data-l="Removed">Lets them back in as the same person</td><td data-l="Works for">One use, 30 days</td></tr>
+<tr><td><b>Account code</b>Not an invite. It adds a way to sign in to one person's account.</td><td data-l="New">Whoever types it at a first sign-in gets into that person's account</td><td data-l="Already here">For the person it was made for. It opens no service.</td><td data-l="Removed">Doesn't work until the owner lets them back in</td><td data-l="Works for">One use, 1 day</td></tr>
+<tr><td><b>Allow a service</b>Not an invite. The owner picks a person on the admin page.</td><td data-l="New">Not possible: there has to be a person</td><td data-l="Already here">Adds one service</td><td data-l="Removed">Lets them back in, to that one service</td><td data-l="Works for">Until taken away</td></tr>
+</tbody></table>
+<p class="note" style="margin-top:14px">The owner picks services from a list. A service gets on it at the first sign-in to it, and trying it yourself counts. An invite or code that hasn't been used can be withdrawn. In the contract these are <code>addPersonByAddress</code>, <code>createInviteCode</code>, <code>createAccountCode</code> and <code>allowService</code>.</p>
+
+<h2>What happens when someone signs in to a service</h2>
+<ol>
+<li class="q"><div><b>Is it a new sign-in with no verified address?</b><p>New means it belongs to nobody here yet.</p></div><div class="arr">yes<br>→</div><div><b>Verify the address first</b><p>With the provider, or by a message from us. Then it starts over.</p></div></li>
+<li class="down">↓ no</li>
+<li class="q"><div><b>Does an invite wait for this Google address?</b><p>Google has to vouch for the address, and the invite has to get them into this service.</p></div><div class="arr">yes<br>→</div><div class="in"><b>Gets in, invite used</b><p>As a new person, or as who they already are.</p></div></li>
+<li class="down">↓ no</li>
+<li class="q"><div><b>Does it belong to a person who may use this service?</b></div><div class="arr">yes<br>→</div><div class="in"><b>Gets in</b></div></li>
+<li class="down">↓ no, so it asks for a code</li>
+<li class="q"><div><b>Is it an invite code that opens this service?</b><p>A new sign-in whose address is already somebody's is refused, even with a good code.</p></div><div class="arr">yes<br>→</div><div class="in"><b>Gets in, code used</b><p>As a new person, or as who they already are.</p></div></li>
+<li class="down">↓ no</li>
+<li class="q"><div><b>Is it an account code for somebody who may use this service?</b><p>Only for a new sign-in whose address is nobody's, or that person's.</p></div><div class="arr">yes<br>→</div><div class="in"><b>Gets in as that person</b><p>From now on this is one more way to sign in to their account.</p></div></li>
+<li class="down">↓ no</li>
+<li class="q"><div><b>Anything else</b></div><div class="arr" aria-hidden="true">→</div><div><b>Refused</b><p>Nothing changes, and a good code can still be used.</p></div></li>
+</ol>
+<p class="note" style="margin-top:14px">A matching address never lets anyone into an account. When a new sign-in has an address that somebody here has, it says which provider that account signs in with, so its owner can use that one.</p>
+
+<h2>Taking access away</h2>
+<table class="stack"><thead><tr><th>What the owner does</th><th>What stops</th><th>What stays</th></tr></thead><tbody>
+<tr><td><b>Remove one service</b></td><td data-l="Stops">That service</td><td data-l="Stays">Their other services and their place in the tenancy group</td></tr>
+<tr><td><b>Remove the person</b></td><td data-l="Stops">Every service, the tenancy group, and codes and address invites waiting for them</td><td data-l="Stays">The account, its ways to sign in, its addresses and who invited them. An invite code they were given still works until it's withdrawn.</td></tr>
+</tbody></table>
+
+<h2>Not in this contract</h2>
+<ul>
+<li><b>People inviting other people.</b> Each person already has a place for who invited them. It stays empty for now, because only the owner invites.</li>
+<li><b>More than one tenancy group.</b> There is one, and everyone let in joins it.</li>
+<li><b>Banning someone,</b> with the people they invited and their codes. A separate feature, for later.</li>
+<li><b>Deleting someone's data when they ask.</b> A data retention matter, handled separately when it comes up.</li>
+<li><b>A history of changes.</b> Planned as separate work.</li>
+</ul>
+</main></body></html>

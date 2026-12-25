@@ -90,8 +90,7 @@ in a person who is in no tenancy group.
 
 `resolveSignIn` and `useSignInCode`, over JSON-RPC at `<address>/jsonrpc`, with a
 token that has the role `SCRIPT` and the scope `membership:write`.
-[The schema](spec/schema.graphql) says what each does, and
-[sign-in-operations.md](spec/conventions/sign-in-operations.md) is the short form.
+[The schema](spec/schema.graphql) says what each does.
 
 ```
 curl <address>/jsonrpc -H "Authorization: Bearer $ACTION_TOKEN" -H 'Content-Type: application/json' -d '{

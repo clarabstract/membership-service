@@ -62,9 +62,12 @@ lifecycles:
 rules:
   only-a-new-way:
     rule: >
-      It adds only a sign-in that belongs to nobody, or puts back one
-      that was taken off the same person. It never moves a sign-in or
-      an address from one person to another.
+      It adds only a sign-in that belongs to nobody and has a verified
+      address that is nobody else's, and not while an
+      {entities.invite} waits for that address and it was ever let go
+      of from this code's person. It never puts back one that was
+      taken off, and never moves a sign-in or an address from one
+      person to another.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in
@@ -72,3 +75,7 @@ rules:
     rule: As {entities.invite.rules.code-kept-as-hash}.
     serves:
       - framework-runtime:requirements.memberships.owner-manages
+  hard-to-guess:
+    rule: As {entities.invite.rules.code-hard-to-guess}.
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in

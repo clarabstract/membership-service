@@ -6,25 +6,26 @@ components:
     kind: service
     action: build
     purpose: >
-      Keeps who belongs to which tenancy group and may use which service
+      Keeps which people the owner let into which services
     owns:
       - each tenancy group's name
       - each person's account, which is the internal user ID, the same
         in every service, and a profile with the name they go by
       - that a verified email address belongs to one account only
+      - which addresses were verified by a message of ours, and for
+        which way of signing in, so that nobody is asked twice
       - the ways of signing in that belong to each account, one or
         more, from whichever provider
       - who is in which tenancy group
       - each person's default tenancy group
-      - the services it answers for, each with a name, its audience
-        and who may sign up to it
+      - the services it answers for, each made known by the membership
+        Action, with its name and audience
       - who may use which service, and as its admin or a member
       - who invited each person, and by which code or address
       - codes that add a way to sign in to one account
       - people the owner added by Google address who haven't signed in
         yet
-      - invite codes, the services and tenancy group each opens, how many
-        times it works and until when
+      - invite codes, the services each opens and until when
       - turning a first sign-in, or a code, into a person with a
         tenancy group and services
       - answering, for one sign-in to one service, who it is and which
@@ -33,7 +34,7 @@ components:
       - check who someone is
       - issue tokens or write claims
       - know any other service's roles
-      - send email
+      - send or check the message that verifies an address
       - let anyone but its owner and the membership Action call it
     requirements:
       - requirements.memberships.invited-by
@@ -44,21 +45,49 @@ components:
       - requirements.memberships.named-groups
       - requirements.memberships.owner-manages
     why-separate: >
-      A different data owner: tenancy groups are shared by every service,
-      and no service may read another's tables
+      A different data owner: people and tenancy groups are shared by
+      every service, and no service may read another's tables
 
 connections:
+  membership-service-keeps-history:
+    from: components.membership-service
+    to: components.pg-record-history
+    uses:
+      - make its tables count versions and keep their history, saying
+        which column holds which property
+    contract-owner: components.pg-record-history
   action-asks-memberships:
     from: components.auth0-membership-action
     to: components.membership-service
     uses:
-      - who a sign-in is and whether it is an admin of one service, and
-        which tenancy groups it is in there, with names
+      - who a sign-in is and whether it is an admin of one service,
+        and which tenancy groups it is in there, with names
       - use an invite code, or a code for an existing account, for a
         sign-in
+      - say that a message of ours verified a sign-in's address
+      - whether an account already has an address, and which provider
+        it signs in with
+      - make a service known by its name and audience
     contract-owner: components.membership-service
   membership-service-runs-on-host:
     from: components.membership-service
     to: components.service-surfaces-host
     uses: [run a service from its schema, entity specs and handlers]
     contract-owner: components.service-surfaces-host
+  membership-service-on-cloud-run:
+    from: components.membership-service
+    to: components.google-cloud
+    uses: [run the service while it has requests]
+    contract-owner: components.google-cloud
+  membership-service-keeps-people:
+    from: components.membership-service
+    to: components.postgres
+    uses: [keep people, tenancy groups, invites and services]
+    contract-owner: components.postgres
+  membership-service-trusts-auth0:
+    from: components.membership-service
+    to: components.auth0
+    uses:
+      - sign the owner in to its admin page
+      - tokens for the membership Action's calls
+    contract-owner: components.auth0

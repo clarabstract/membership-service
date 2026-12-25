@@ -2,22 +2,21 @@ format: https://github.com/clarabstract/spec-component/blob/v0.5/references/enti
 entity: invite
 description: >
   One way in for one person: a code they type, or a Google address
-  they sign in with. It says which services it opens and which
-  tenancy group the person joins. Only the owner makes one. An
-  invite is ended, never deleted.
+  they sign in with. It says which services it opens. Only the owner
+  makes one. An invite is ended, never deleted.
 synonyms: [invite code, awaited address]
 identity:
   same-when: >
     Two waiting invites by address are the same when the address is
-    the same, as {entities.person.definitions.addresses} says:
-    "Ann@Example.org " and "ann@example.org". An invite that no
-    longer waits doesn't count.
+    the same, as {entities.person-address.identity} says:
+    "Ann@Example.org" and "ann@example.org". An invite that no longer
+    waits doesn't count.
 
     Two waiting invites by code are the same when
-    {properties.intended-for}, {properties.tenancy-group} and
-    {definitions.services-opened} are the same: a new one takes the
-    place of the last, which is withdrawn. So two people who go by
-    the same name need a different {properties.intended-for} each.
+    {properties.intended-for} and the services they open are the
+    same, whatever the roles: a new one takes the place of the last,
+    which is withdrawn. So two people who go by the same name need a
+    different {properties.intended-for} each.
   referred-to-as: >
     By who it is for: "the code for Rook from work".
 label: "{properties.intended-for}"
@@ -25,16 +24,16 @@ properties:
   intended-for:
     meaning: >
       for an invite by address, the address, in the form addresses
-      are compared in; for a code, the maker's own words for who gets
-      it
+      are compared in; for a code, a label the owner writes to
+      remember who gets it, which says nothing about who gets in
     type: short-text
     required: true
     changeable: false
     limits:
       format: >
         for a code, as {entities.tenancy-group.properties.name}; for
-        an address, at most 254 characters with one @ inside and no
-        white space
+        an address, as
+        {entities.address-verification.properties.address}
     sensitivity: personal
     sensitivity-category: name or contact
     untrusted: true
@@ -44,17 +43,11 @@ properties:
     required: true
     set-by: system
     changeable: false
-  tenancy-group:
-    meaning: >
-      the tenancy group the person joins; when the maker names none,
-      the only one there is
-    type: entities.tenancy-group
-    required: true
-    changeable: false
   person-id:
     meaning: >
       the ID that the person it makes gets, when the owner chose
-      one; empty when they get a new one, and always for a code
+      one, in the form every ID here has; empty when they get a new
+      one, and always for a code
     type: short-text
     changeable: false
   made-at:
@@ -120,23 +113,46 @@ rules:
   address-ends-waiting:
     rule: >
       When an address becomes some person's, the invite that waits
-      for it is withdrawn at the same moment, because it could make
-      nobody a person any more.
+      for it ends at the same moment. It is used for that person when
+      the sign-in that brought the address could itself use it, as
+      {rules.google-only} says, unless they were removed when that
+      sign-in began or it was an {entities.account-code} that let the
+      sign-in in. Otherwise it is withdrawn.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
+  google-only:
+    rule: >
+      An invite by address is used only by a sign-in whose
+      {entities.sign-in-method.properties.provider} is
+      "google-oauth2", and only when Google vouches for the address
+      at that sign-in. A message of ours that verified it isn't
+      enough.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.invited-people-only
   readmits-nobody:
     rule: >
-      An invite by address is never used for a person who is in no
-      tenancy group. Only the owner puts them back in one, or an
-      invite by code that they are given.
+      An invite by address is never used for a person who was
+      removed. Only the owner lets them back in, or an invite by code
+      that they are given.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.invited-people-only
-  group-known:
+      - framework-runtime:requirements.memberships.owner-manages
+  not-for-last-holder:
     rule: >
-      The maker may leave {properties.tenancy-group} out only while
-      there is exactly one tenancy group.
+      One for an address that the owner let go of is never used for
+      any person it was ever let go from, also when they are let in
+      again. While it waits, the address goes back to none of them,
+      by an {entities.account-code} either.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.owner-manages
+  group-first:
+    rule: >
+      One is made only once there is a tenancy group. The person it
+      lets in joins that one.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.invited-people-only
@@ -147,6 +163,12 @@ rules:
       turned back into the code.
     serves:
       - framework-runtime:requirements.memberships.owner-manages
+  code-hard-to-guess:
+    rule: >
+      A code is made of at least 60 random bits, so wrong ones aren't
+      counted and nobody is locked out for typing them.
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
   kept:
     rule: >
       Nothing about an invite changes but its {properties.status},
@@ -155,21 +177,6 @@ rules:
       opened, and whom it let in, can always be read.
     serves:
       - framework-runtime:requirements.memberships.invited-by
-definitions:
-  services-opened:
-    kind: measure
-    definition: >
-      The services it lets the person into, at least one, chosen when
-      it is made.
-    serves:
-      - framework-runtime:requirements.memberships.invited-people-only
-  services-as-admin:
-    kind: measure
-    definition: >
-      Those of its {definitions.services-opened} that the person
-      becomes an admin of. They become a member of the others.
-    serves:
-      - framework-runtime:requirements.memberships.invited-people-only
 history:
   retention: >
     for as long as the membership service runs, so that who let whom

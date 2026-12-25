@@ -3,15 +3,15 @@ entity: tenancy-group
 description: >
   People who share what they keep in the owner's services. Its ID is
   the tenant ID those services work under, the same in each of them.
+  Everyone who is let in is in the one there is.
 identity:
   same-when: >
-    Never by name: two tenancy groups may both be called "Home". Each
-    one made is a tenancy group of its own.
-  judgement: >
-    The owner tells two of the same name apart by who is in them, and
-    renames one that is confusing.
+    There is one tenancy group at most, whatever its name, even when
+    two are made at the same moment.
   referred-to-as: >
     By name: "Home".
+  serves:
+    - framework-runtime:requirements.memberships.invited-people-only
 label: "{properties.name}"
 properties:
   name:
@@ -22,25 +22,37 @@ properties:
     required: true
     limits:
       format: >
-        1 to 64 characters, counted as Unicode code points, once it
-        is in Unicode's form NFC and white space at either end is
-        taken off, which is how it is saved. It has no line break or
-        control character, no text-direction mark or override, and no
-        other invisible character apart from the joiners and
-        variation selectors that some writing systems and emoji need.
-        At least one character is visible. A name that breaks this is
-        refused as bad input.
+        1 to 64 characters, counted as JavaScript counts the length
+        of a string, so that most emoji are two or more, once it is
+        in Unicode's form NFC and white space at either end is
+        taken off, which is how it is saved. It has no line or
+        paragraph break, control character or unpaired surrogate, no
+        text-direction mark or override, and no other invisible
+        character, the blanks U+115F, U+1160, U+2800, U+3164 and
+        U+FFA0 included, apart from the joiners and variation
+        selectors that some writing systems and emoji need. At least
+        one character is a letter, number, punctuation mark or
+        symbol. A name that breaks this is refused as bad input.
     sensitivity: personal
     sensitivity-category: name
     untrusted: true
 rules:
-  own-id:
+  removed-only-unused:
     rule: >
-      No two tenancy groups have the same ID. The owner may choose a
-      new one's, so that it can be the tenant ID a service already
-      uses; it never changes afterwards.
-    scope: records
+      It is removed only while no invite was ever made. Nobody has
+      been let in then, so that it can be made again with the right
+      ID.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.owner-manages
+  chosen-id:
+    rule: >
+      The owner may choose its ID when they make it, in the form
+      every ID here has, so that it can be the tenant ID a service
+      already uses. It never changes afterwards.
     serves:
       - framework-runtime:requirements.memberships.owner-manages
 history:
-  retention: for as long as the membership service runs
+  retention: >
+    for as long as the membership service runs, once an invite was
+    made

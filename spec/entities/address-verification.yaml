@@ -1,0 +1,76 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: address-verification
+description: >
+  That a message of ours verified one address for one way of signing
+  in, so that nobody is asked for it twice. It is kept whether or not
+  the sign-in belongs to a person, and lets nobody in by itself.
+identity:
+  same-when: >
+    Two are the same when {properties.issuer} and
+    {properties.subject} are the same, character for character, and
+    {properties.address} is the same, as
+    {entities.person-address.identity} says. So another address
+    of the same sign-in, and the same address of another sign-in, are
+    each verified on their own.
+  referred-to-as: >
+    By address and sign-in: "ann@example.org for
+    oauth2|discord|80351".
+  serves:
+    - framework-runtime:requirements.memberships.several-ways-to-sign-in
+label: "{properties.address} for {properties.subject}"
+properties:
+  issuer:
+    meaning: as {entities.sign-in-method.properties.issuer}
+    type: short-text
+    required: true
+    changeable: false
+    limits:
+      format: as {entities.sign-in-method.properties.issuer}
+  subject:
+    meaning: as {entities.sign-in-method.properties.subject}
+    type: short-text
+    required: true
+    changeable: false
+    limits:
+      format: as {entities.sign-in-method.properties.subject}
+    sensitivity: personal
+    sensitivity-category: account identifier
+  address:
+    meaning: >
+      the address the message went to, in the form addresses are
+      compared in
+    type: short-text
+    required: true
+    changeable: false
+    limits:
+      format: >
+        at most 254 characters with one @, at least one character on
+        both sides of it and no white space; and none of the
+        characters that {entities.tenancy-group.properties.name}
+        forbids, nor a joiner or variation selector
+    sensitivity: personal
+    sensitivity-category: contact
+    untrusted: true
+  verified-at:
+    type: date-time
+    required: true
+    set-by: system
+    changeable: false
+definitions:
+  verified-address:
+    kind: condition
+    definition: >
+      An address is verified for a sign-in when its provider vouches
+      for it at that sign-in and the sign-in isn't an email address
+      and a password, which is the
+      {entities.sign-in-method.properties.provider} "auth0", or when
+      there is an address-verification of that sign-in and that
+      address.
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+history:
+  retention: >
+    for as long as the membership service runs, also when the sign-in
+    never got in anywhere, so that nobody is asked twice; one goes
+    when the owner lets go of its address and its sign-in is the
+    person's it is let go from

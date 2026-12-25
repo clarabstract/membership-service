@@ -1,0 +1,42 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: invited-service
+description: >
+  That one invite opens one service, and what the person it lets in
+  is there.
+identity:
+  same-when: >
+    Two are the same when they are of the same invite and the same
+    service, whatever the role.
+  referred-to-as: >
+    By service and invite: "Wishlist, for Rook from work".
+label: "{properties.service}, for {properties.invite}"
+properties:
+  invite:
+    type: entities.invite
+    required: true
+    changeable: false
+  service:
+    type: entities.service
+    required: true
+    changeable: false
+  role:
+    meaning: >
+      what the person becomes in the service, as
+      {entities.service-access.properties.role}
+    type: one-of
+    values: [admin, member]
+    required: true
+    default: member
+    changeable: false
+rules:
+  at-least-one:
+    rule: >
+      Every invite opens at least one service. All of them are chosen
+      when it is made, and none is added, changed or taken away
+      afterwards.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
+      - framework-runtime:requirements.memberships.invited-by
+history:
+  retention: for as long as its invite is kept

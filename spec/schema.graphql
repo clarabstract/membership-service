@@ -1,16 +1,18 @@
 # format: https://github.com/clarabstract/spec-component/blob/v0.5/references/operation-spec-format.md
 
 """
-Keeps who belongs to which tenancy group and may use which service:
-the groups and their names, the people in them and how each signs
-in, the services people can be let into, and the invites that let
-them in. A tenancy group is a set of people who share what they keep
-in the owner's services; its ID is the tenant ID there. Every person
-has one ID, the same in every service.
+Keeps which people the owner let into which services: their
+accounts and how each signs in, the tenancy group they are in, the
+services, and the invites that let them in. The tenancy group is the
+people who share what they keep in the owner's services; its ID is
+the tenant ID there. Every person has one ID, the same in every
+service.
 
 It does not check who someone is, issue tokens, know what roles
-other services have, or send email. Only its owner and the
-membership Action may call it.
+other services have, or send or check the message that verifies an
+address. Only its owner, on its admin page, and the membership
+Action may call it. Nothing here can be read or changed from a
+chat.
 """
 schema
   @spec(
@@ -18,6 +20,7 @@ schema
       "framework-runtime:requirements.memberships.owner-manages"
       "framework-runtime:requirements.memberships.invited-people-only"
       "framework-runtime:requirements.memberships.current-groups-in-token"
+      "framework-runtime:requirements.memberships.one-sign-in"
     ]
   ) {
   query: Query
@@ -30,9 +33,15 @@ enum Role {
   the deployment setup asks every service for it.
   """
   CHAT
-  """The membership Action's credential."""
+  """
+  The membership Action's credential. It runs the operations that
+  name it and nothing else.
+  """
   SCRIPT
-  """The owner, signed in on the admin page."""
+  """
+  The owner, signed in on the admin page. No other app gives it,
+  the owner's chat client included.
+  """
   OWNER
 }
 
@@ -68,7 +77,12 @@ enum SignInMethodStatus
   @spec(path: "entities.sign-in-method.lifecycles.status") {
   ACTIVE
   ENDED
-  RELEASED
+}
+
+enum PersonAddressStatus
+  @spec(path: "entities.person-address.lifecycles.status") {
+  HELD
+  LET_GO
 }
 
 type Service @spec(path: "entities.service") {
@@ -89,14 +103,19 @@ type Person @spec(path: "entities.person") {
   invitedByPerson: Person
   invite: Invite!
   joinedAt: DateTime!
-  addresses: [String!]!
-    @spec(path: "entities.person.definitions.addresses")
+}
+
+type PersonAddress @spec(path: "entities.person-address") {
+  id: ID!
+  person: Person!
+  address: String!
+  status: PersonAddressStatus!
 }
 
 type SignInMethod @spec(path: "entities.sign-in-method") {
   id: ID!
   person: Person!
-  provider: String
+  provider: String!
   verifiedAddress: String!
   addedAt: DateTime!
   status: SignInMethodStatus!
@@ -122,16 +141,19 @@ type Invite @spec(path: "entities.invite") {
   intendedFor: String!
   wayIn: InviteWayIn!
   status: InviteStatus!
-  services: [Service!]!
-    @spec(path: "entities.invite.definitions.services-opened")
-  adminServices: [Service!]!
-    @spec(path: "entities.invite.definitions.services-as-admin")
-  tenancyGroup: TenancyGroup!
+  services: [InvitedService!]!
   personId: ID
   madeAt: DateTime!
   lapsesAt: DateTime!
   usedBy: Person
   usedAt: DateTime
+}
+
+type InvitedService @spec(path: "entities.invited-service") {
+  id: ID!
+  invite: Invite!
+  service: Service!
+  role: ServiceAccessRole!
 }
 
 type AccountCode @spec(path: "entities.account-code") {
@@ -140,6 +162,15 @@ type AccountCode @spec(path: "entities.account-code") {
   status: AccountCodeStatus!
   madeAt: DateTime!
   lapsesAt: DateTime!
+}
+
+type AddressVerification
+  @spec(path: "entities.address-verification") {
+  id: ID!
+  issuer: String!
+  subject: String!
+  address: String!
+  verifiedAt: DateTime!
 }
 
 """
@@ -175,6 +206,11 @@ type PersonPage {
   next: Cursor
 }
 
+type PersonAddressPage {
+  items: [PersonAddress!]!
+  next: Cursor
+}
+
 type SignInMethodPage {
   items: [SignInMethod!]!
   next: Cursor
@@ -192,6 +228,11 @@ type ServiceAccessPage {
 
 type InvitePage {
   items: [Invite!]!
+  next: Cursor
+}
+
+type InvitedServicePage {
+  items: [InvitedService!]!
   next: Cursor
 }
 
@@ -214,7 +255,7 @@ type Query {
 
   """
   Lists the services people can be let into, in the order they were
-  made, a page at a time. A page holds at most 100, or at most
+  made known, a page at a time. A page holds at most 100, or at most
   `first` if that is fewer. To get them all, pass each page's `next`
   as `after` until `next` is null. A `first` below 1 is bad input,
   and so is an `after` that isn't in the form of a `next`.
@@ -240,11 +281,9 @@ type Query {
     )
 
   """
-  Lists the tenancy groups, in the order they were made, a page at a
-  time. A page holds at most 100, or at most `first` if that is
-  fewer. To get them all, pass each page's `next` as `after` until
-  `next` is null. A `first` below 1 is bad input, and so is an
-  `after` that isn't in the form of a `next`.
+  Lists the tenancy group there is, or nothing before it is made.
+  A `first` below 1 is bad input, and so is an `after` that isn't in
+  the form of a `next`.
   """
   tenancyGroups(
     first: Int
@@ -265,9 +304,6 @@ type Query {
   person(id: ID!): Person
     @allow(roles: [OWNER])
     @spec(
-      applies: [
-        "entities.person.definitions.addresses"
-      ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
         "framework-runtime:requirements.memberships.invited-by"
@@ -276,10 +312,11 @@ type Query {
 
   """
   Lists people, removed ones included, in the order they were made, a
-  page at a time. A page holds at most 100, or at most `first` if
-  that is fewer. To get them all, pass each page's `next` as `after`
-  until `next` is null. A `first` below 1 is bad input, and so is an
-  `after` that isn't in the form of a `next`.
+  page at a time. A removed one has no `defaultTenancyGroup`. A page
+  holds at most 100, or at most `first` if that is fewer. To get them
+  all, pass each page's `next` as `after` until `next` is null. A
+  `first` below 1 is bad input, and so is an `after` that isn't in
+  the form of a `next`.
 
   With `invitedByPerson`, only those whom that person invited, one
   level down. Only the owner can invite anyone yet, so today that is
@@ -293,12 +330,45 @@ type Query {
   ): PersonPage!
     @allow(roles: [OWNER])
     @spec(
-      applies: [
-        "entities.person.definitions.addresses"
-      ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
         "framework-runtime:requirements.memberships.invited-by"
+      ]
+    )
+
+  """
+  One address of a person, or null when there is none with this ID.
+  """
+  personAddress(id: ID!): PersonAddress
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  Lists people's addresses, those that were let go of included, in
+  the order they became theirs, a page at a time. A page holds at
+  most 100, or at most `first` if that is fewer. To get them all,
+  pass each page's `next` as `after` until `next` is null. A `first`
+  below 1 is bad input, and so is an `after` that isn't in the form
+  of a `next`.
+
+  With `person`, only that person's.
+  """
+  personAddresses(
+    person: ID
+      @spec(path: "entities.person")
+    first: Int
+    after: Cursor
+  ): PersonAddressPage!
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
       ]
     )
 
@@ -315,11 +385,11 @@ type Query {
     )
 
   """
-  Lists ways of signing in, ended and released ones included, in the
-  order they were made, a page at a time. A page holds at most 100,
-  or at most `first` if that is fewer. To get them all, pass each
-  page's `next` as `after` until `next` is null. A `first` below 1 is
-  bad input, and so is an `after` that isn't in the form of a `next`.
+  Lists ways of signing in, ended ones included, in the order they
+  were added, a page at a time. A page holds at most 100, or at most
+  `first` if that is fewer. To get them all, pass each page's `next`
+  as `after` until `next` is null. A `first` below 1 is bad input,
+  and so is an `after` that isn't in the form of a `next`.
 
   With `person`, only that person's.
   """
@@ -349,20 +419,17 @@ type Query {
     )
 
   """
-  Lists who belongs to which tenancy group, in the order they were
-  made, a page at a time. A page holds at most 100, or at most
+  Lists who is in the tenancy group, in the order they joined, a
+  page at a time. A page holds at most 100, or at most
   `first` if that is fewer. To get them all, pass each page's `next`
   as `after` until `next` is null. A `first` below 1 is bad input,
   and so is an `after` that isn't in the form of a `next`.
 
-  With `person` or `tenancyGroup`, only that person's or tenancy
-  group's.
+  With `person`, only that person's.
   """
   memberships(
     person: ID
       @spec(path: "entities.person")
-    tenancyGroup: ID
-      @spec(path: "entities.tenancy-group")
     first: Int
     after: Cursor
   ): MembershipPage!
@@ -392,8 +459,7 @@ type Query {
   until `next` is null. A `first` below 1 is bad input, and so is an
   `after` that isn't in the form of a `next`.
 
-  With `person` or `service`, only that person's or service's. A
-  person with access but no tenancy group can't use the service.
+  With `person` or `service`, only that person's or service's.
   """
   serviceAccesses(
     person: ID
@@ -417,10 +483,6 @@ type Query {
   invite(id: ID!): Invite
     @allow(roles: [OWNER])
     @spec(
-      applies: [
-        "entities.invite.definitions.services-opened"
-        "entities.invite.definitions.services-as-admin"
-      ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
         "framework-runtime:requirements.memberships.invited-by"
@@ -444,13 +506,48 @@ type Query {
   ): InvitePage!
     @allow(roles: [OWNER])
     @spec(
-      applies: [
-        "entities.invite.definitions.services-opened"
-        "entities.invite.definitions.services-as-admin"
-      ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
         "framework-runtime:requirements.memberships.invited-by"
+      ]
+    )
+
+  """
+  One service that one invite opens, or null when there is none with
+  this ID.
+  """
+  invitedService(id: ID!): InvitedService
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.invited-people-only"
+      ]
+    )
+
+  """
+  Lists which invite opens which service, whatever became of the
+  invite, in the order they were made, a page at a time. A page holds
+  at most 100, or at most `first` if that is fewer. To get them all,
+  pass each page's `next` as `after` until `next` is null. A `first`
+  below 1 is bad input, and so is an `after` that isn't in the form
+  of a `next`.
+
+  With `invite` or `service`, only that invite's or service's.
+  """
+  invitedServices(
+    invite: ID
+      @spec(path: "entities.invite")
+    service: ID
+      @spec(path: "entities.service")
+    first: Int
+    after: Cursor
+  ): InvitedServicePage!
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.invited-people-only"
       ]
     )
 
@@ -495,63 +592,31 @@ type Query {
 
 type Mutation {
   """
-  Adds a service that people can then be let into. It lets nobody in
-  by itself. Refused when a service has the same audience. A name or
-  an audience that breaks its format is bad input.
+  Makes a service known, so that the owner can let people into it, or
+  gives one that is known the name in `name`. It lets nobody in,
+  gives nobody access and changes nothing else. For the membership
+  Action only, which calls it when someone tries to sign in to a
+  service, so that the owner never adds one by hand.
+
+  `audience` is the one the token would be issued for, and which
+  service it is goes by that alone. Two calls at the same moment with
+  a new one make one service. Both values are what the Action was set
+  up with for that audience, never anything the request says. One
+  that breaks its format is bad input.
   """
-  addService(
-    name: String!
+  makeServiceKnown(
     audience: String!
-  ): AddServicePayload!
-    @effect(kind: WRITE)
-    @allow(roles: [OWNER])
+    name: String!
+  ): MakeServiceKnownPayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [SCRIPT])
     @spec(
       creates: [
         "entities.service"
       ]
-      enforces: [
-        "entities.service.identity"
-      ]
-      serves: [
-        "framework-runtime:requirements.memberships.owner-manages"
-      ]
-    )
-
-  """
-  Gives a service another name. A name that breaks its format is bad
-  input.
-  """
-  renameService(
-    id: ID!
-    name: String!
-      @spec(path: "entities.service.properties.name")
-  ): RenameServicePayload!
-    @effect(kind: WRITE, idempotent: true)
-    @allow(roles: [OWNER])
-    @spec(
       changes: [
         "entities.service.properties.name"
       ]
-      serves: [
-        "framework-runtime:requirements.memberships.owner-manages"
-      ]
-    )
-
-  """
-  Gives a service another audience, for when its address changes.
-  Everyone who may use the service still may.
-  """
-  changeServiceAudience(
-    id: ID!
-    audience: String!
-      @spec(path: "entities.service.properties.audience")
-  ): ChangeServiceAudiencePayload!
-    @effect(kind: WRITE, idempotent: true)
-    @allow(roles: [OWNER])
-    @spec(
-      changes: [
-        "entities.service.properties.audience"
-      ]
       enforces: [
         "entities.service.identity"
       ]
@@ -561,12 +626,16 @@ type Mutation {
     )
 
   """
-  Makes a tenancy group with nobody in it. Two may have the same
-  name. A name that breaks its format is bad input.
+  Makes the tenancy group, with nobody in it. It comes before the
+  first invite. Refused when there is one: change that one's name
+  with `renameTenancyGroup`. A name that breaks its format is bad
+  input.
 
-  `id` is for a tenancy group that a service already keeps things
-  for: the tenant ID it has there. Refused when a tenancy group here
-  has it. Left out, it gets a new one.
+  `id` is for when a service already keeps things for the group: the
+  tenant ID it has there, in the form its tokens and every ID here
+  have. In any other form it is bad input. Left out, the group gets a
+  new one. It can't be changed. Until the first invite is made, you
+  can remove the group with `removeTenancyGroup` and make it again.
   """
   createTenancyGroup(
     name: String!
@@ -579,7 +648,8 @@ type Mutation {
         "entities.tenancy-group"
       ]
       enforces: [
-        "entities.tenancy-group.rules.own-id"
+        "entities.tenancy-group.identity"
+        "entities.tenancy-group.rules.chosen-id"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -609,37 +679,65 @@ type Mutation {
     )
 
   """
+  Removes the tenancy group, so that it can be made again with
+  another ID. Refused once an invite was made, whatever became of the
+  invite.
+  """
+  removeTenancyGroup(
+    id: ID!
+      @spec(path: "entities.tenancy-group")
+  ): RemoveTenancyGroupPayload!
+    @effect(kind: DESTRUCTIVE)
+    @allow(roles: [OWNER])
+    @spec(
+      removes: [
+        "entities.tenancy-group"
+      ]
+      enforces: [
+        "entities.tenancy-group.rules.removed-only-unused"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
   Lets someone in by Google address: whoever first signs in with a
   Google account that has it, within 30 days, to a service this
-  opens. It sends no email. If that Google account is somebody's way
-  to sign in already, that person gets what this opens. It never
-  becomes another way to sign in to an account that exists, and it
-  never lets a person back in who is in no tenancy group: that takes
-  `addMember`. It is withdrawn when somebody gets in another way and
-  the address becomes theirs.
+  opens. It sends no email. If that Google account is already a way
+  to sign in of somebody who is let in, that person gets what this
+  opens. It never becomes another way to sign in to an account that
+  exists. It is withdrawn when the address becomes somebody's who
+  signs in another way, or who got in with an account code.
 
   Refused when an invite for the same address still waits: withdraw
   that one first. Refused too when the address is some person's, a
   removed one's included, and says whose: let them in with
-  `addMember` and `allowService`.
+  `allowService`.
+
+  It never lets a removed person's Google account back in: that takes
+  `allowService` too, or an invite code. One for an address you let
+  go of is never used for anyone who ever had it, let in again or
+  not.
 
   `personId` is for someone whose things a service already keeps: the
-  user ID they have there. The person this makes gets it. Refused
-  when a person here has it, or an invite that still waits is to give
-  it. It is not used when the Google account is somebody's already.
-  Left out, the person gets a new one.
+  user ID they have there, in the form its tokens and every ID here
+  have. In any other form it is bad input. The person this makes gets
+  it. Refused when a person here has it, or an invite that still
+  waits is to give it. It is not used when the Google account is
+  somebody's already. Left out, the person gets a new one.
 
   `services` are the ones it opens, at least one and none twice, each
-  with the person's role there. The person joins `tenancyGroup`.
-  Leave it out when there is only one tenancy group; with none or
-  several that is refused. No service, or a value that breaks its
-  format, is bad input.
+  with the person's role there. Each is one of the `services` listed
+  here. A service gets on that list by itself the first time someone
+  tries to sign in to it, and trying it yourself counts. No service,
+  one given twice, whatever the roles, or a value that breaks its
+  format, is bad input. Refused until
+  there is a tenancy group.
   """
   addPersonByAddress(
     address: String!
     services: [ServiceWithRole!]!
-    tenancyGroup: ID
-      @spec(path: "entities.tenancy-group")
     personId: ID
   ): AddPersonByAddressPayload!
     @effect(kind: WRITE)
@@ -647,12 +745,15 @@ type Mutation {
     @spec(
       creates: [
         "entities.invite"
+        "entities.invited-service"
       ]
       enforces: [
         "entities.invite.identity"
-        "entities.invite.rules.group-known"
+        "entities.invite.rules.group-first"
+        "entities.invited-service.identity"
+        "entities.invited-service.rules.at-least-one"
         "entities.person.rules.own-id"
-        "entities.person.rules.own-addresses"
+        "entities.person-address.rules.no-invite-while-held"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -663,40 +764,51 @@ type Mutation {
 
   """
   Makes an invite code that lets one person in, whichever way they
-  sign in, within 30 days. `intendedFor` is who gets it, in your own
-  words, such as "Rook from work". The answer's `code` is the only
-  time the code is shown: copy it before leaving the page.
+  sign in, within 30 days. The answer's `code` is the only time the
+  code is shown: copy it before leaving the page. Whoever types it
+  first gets what it opens.
+
+  `intendedFor` is a label for yourself, in your own words, such as
+  "Rook from work", so that you can tell your codes apart. It says
+  nothing about who gets in: it isn't compared with who types the
+  code, and an address in it is only text and gets no email. To let
+  in one exact address, use `addPersonByAddress`. On an invite made
+  that way, `intendedFor` is that address.
 
   A code that still waits, made out to the same `intendedFor` for the
-  same services and tenancy group, is withdrawn, whatever the roles.
-  The answer's `replacedInvite` is that one, or null when there was
-  none. So sending this twice leaves only the last code working, and
-  two people who go by the same name need a different `intendedFor`
-  each. It takes no idempotency key, because the code would be kept
-  with the key.
+  same services, is withdrawn, whatever the roles. The answer's
+  `replacedInvite` is that one, or null when there was none. So
+  sending this twice leaves only the last code working, and two
+  people who go by the same name need a different `intendedFor` each.
+  It takes no idempotency key, because the code would be kept with
+  the key.
 
   `services` are the ones it opens, at least one and none twice, each
-  with the person's role there. The person joins `tenancyGroup`.
-  Leave it out when there is only one tenancy group; with none or
-  several that is refused. No service, or a value that breaks its
-  format, is bad input.
+  with the person's role there. Each is one of the `services` listed
+  here. A service gets on that list by itself the first time someone
+  tries to sign in to it, and trying it yourself counts. No service,
+  one given twice, whatever the roles, or a value that breaks its
+  format, is bad input. Refused until
+  there is a tenancy group.
   """
   createInviteCode(
     intendedFor: String!
     services: [ServiceWithRole!]!
-    tenancyGroup: ID
-      @spec(path: "entities.tenancy-group")
   ): CreateInviteCodePayload!
-    @effect(kind: WRITE, idempotent: true)
+    @effect(kind: DESTRUCTIVE, idempotent: true)
     @allow(roles: [OWNER])
     @spec(
       creates: [
         "entities.invite"
+        "entities.invited-service"
       ]
       enforces: [
         "entities.invite.identity"
         "entities.invite.rules.code-kept-as-hash"
-        "entities.invite.rules.group-known"
+        "entities.invite.rules.code-hard-to-guess"
+        "entities.invite.rules.group-first"
+        "entities.invited-service.identity"
+        "entities.invited-service.rules.at-least-one"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -726,9 +838,10 @@ type Mutation {
   Makes a code that adds one more way to sign in to a person's
   account, once and within one day. Give it to that person only:
   whoever types it at their first sign-in gets into this account from
-  then on. It adds a way to sign in and nothing else, so someone in
-  no tenancy group needs `addMember` first. The answer's `code` is
-  the only time the code is shown.
+  then on. It adds a way to sign in and nothing else, so it works
+  only at a service the person may use, and a removed person needs
+  `allowService` first. The answer's `code` is the only time the code
+  is shown.
 
   A code for the same person that still waits is withdrawn, so
   sending this twice leaves only the last code working. It takes no
@@ -738,7 +851,7 @@ type Mutation {
     person: ID!
       @spec(path: "entities.person")
   ): CreateAccountCodePayload!
-    @effect(kind: WRITE, idempotent: true)
+    @effect(kind: DESTRUCTIVE, idempotent: true)
     @allow(roles: [OWNER])
     @spec(
       creates: [
@@ -747,6 +860,7 @@ type Mutation {
       enforces: [
         "entities.account-code.identity"
         "entities.account-code.rules.kept-as-hash"
+        "entities.account-code.rules.hard-to-guess"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -774,13 +888,19 @@ type Mutation {
 
   """
   Takes a way to sign in off its account: from the next sign-in or
-  renewal it gets nobody in. Refused for the person's last one. It
-  stays on the list, ended, and only an account code for the same
-  person can put it back. Until it is released, it is still that
-  person's. Refused for one that was released.
+  renewal it gets nobody in. It can't be put back: that sign-in can
+  never be used here again, by this person or as anybody else. It
+  stays on the list, ended, and the address it brought stays this
+  person's.
+
+  Refused for the person's last one. Make an account code first, so
+  that they can add another. When their last one is in the wrong
+  hands, use `removePerson`. Once you let the person in again, it
+  gets in too, until an account code has added another and you take
+  this one off.
   """
   endSignInMethod(id: ID!): EndSignInMethodPayload!
-    @effect(kind: DESTRUCTIVE, idempotent: true)
+    @effect(kind: DESTRUCTIVE)
     @allow(roles: [OWNER])
     @spec(
       performs: [
@@ -796,28 +916,43 @@ type Mutation {
     )
 
   """
-  Lets go of a way to sign in, for one that isn't this person's, such
-  as when somebody else typed their account code. It gets nobody in
-  as this person any more and can't be put back. Whoever signs in
-  with it next belongs to nobody, and can be invited as themselves.
-  The addresses it brought are let go too, but for those that another
-  way to sign in of this person brings. It stays on the list,
-  released.
+  Lets go of an address of a removed person, so that somebody else
+  can get in with it, such as after the wrong person used a code. An
+  invite can then be made for it, and a new sign-in that brings it
+  can become another person.
 
-  Refused for the last active one of a person who is in a tenancy
-  group: take them out of it first, or add another. One of a removed
-  person can be released, and they can then come back as a new
-  person, if invited.
+  The removed person keeps their ways to sign in. So the account they
+  signed in with stays theirs, and becomes nobody else's. That a
+  message of ours verified the address for one of them is forgotten.
+  Let back in, they get the address again at their next sign-in for
+  which it is verified anew, unless it is somebody's or an invite
+  waits for it by then. If somebody else added a way to sign in to
+  their account, take that off before you let them back in.
+
+  Refused while the person isn't removed. The address stays on the
+  list, let go. One that was let go of already gets `AddressLetGo`,
+  whether the person is removed or not.
+
+  To give it back to this person, withdraw any invite that waits for
+  it first. Until then, a new sign-in with it either uses that invite
+  and becomes another person for good, or has an account code of
+  theirs refused.
   """
-  releaseSignInMethod(id: ID!): ReleaseSignInMethodPayload!
-    @effect(kind: DESTRUCTIVE, idempotent: true)
+  releaseAddress(
+    id: ID!
+      @spec(path: "entities.person-address")
+  ): ReleaseAddressPayload!
+    @effect(kind: DESTRUCTIVE)
     @allow(roles: [OWNER])
     @spec(
       performs: [
-        "entities.sign-in-method.lifecycles.status.transitions.release"
+        "entities.person-address.lifecycles.status.transitions.let-go"
+      ]
+      removes: [
+        "entities.address-verification"
       ]
       enforces: [
-        "entities.person.rules.keeps-a-way-in"
+        "entities.person-address.rules.let-go-when-removed"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -847,64 +982,10 @@ type Mutation {
     )
 
   """
-  Puts a person who is here already in one more tenancy group, a
-  removed one too. It becomes their default if they are in no other.
-  When they are in it already, nothing changes. It opens no service:
-  that is `allowService`.
-  """
-  addMember(
-    person: ID!
-      @spec(path: "entities.person")
-    tenancyGroup: ID!
-      @spec(path: "entities.tenancy-group")
-  ): AddMemberPayload!
-    @effect(kind: WRITE, idempotent: true)
-    @allow(roles: [OWNER])
-    @spec(
-      creates: [
-        "entities.membership"
-      ]
-      changes: [
-        "entities.person.properties.default-tenancy-group"
-      ]
-      enforces: [
-        "entities.membership.identity"
-        "entities.person.rules.default-is-own"
-      ]
-      serves: [
-        "framework-runtime:requirements.memberships.owner-manages"
-        "framework-runtime:requirements.memberships.current-groups-in-token"
-      ]
-    )
-
-  """
-  Takes a person out of a tenancy group. If it was their default, the
-  one they joined first among the rest becomes it. Out of their last
-  one, they can't use any service until they are in one again.
-  """
-  removeMember(
-    id: ID!
-      @spec(path: "entities.membership")
-  ): RemoveMemberPayload!
-    @effect(kind: DESTRUCTIVE)
-    @allow(roles: [OWNER])
-    @spec(
-      removes: [
-        "entities.membership"
-      ]
-      changes: [
-        "entities.person.properties.default-tenancy-group"
-      ]
-      serves: [
-        "framework-runtime:requirements.memberships.owner-manages"
-        "framework-runtime:requirements.memberships.current-groups-in-token"
-      ]
-    )
-
-  """
-  Lets a person use one more service, with the tenancy groups they
-  already have. When they may use it already, nothing changes, and
-  they keep the role they had.
+  Lets a person use one more service, and lets a removed person back
+  in: they join the tenancy group again, as the same person, and may
+  use this service and no other. When they may use it already,
+  nothing changes, and they keep the role they had.
   """
   allowService(
     person: ID!
@@ -918,10 +999,20 @@ type Mutation {
     @spec(
       creates: [
         "entities.service-access"
+        "entities.membership"
+      ]
+      changes: [
+        "entities.person.properties.default-tenancy-group"
+      ]
+      enforces: [
+        "entities.service-access.identity"
+        "entities.membership.identity"
+        "entities.person.rules.in-the-group"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
         "framework-runtime:requirements.memberships.one-sign-in"
+        "framework-runtime:requirements.memberships.invited-people-only"
       ]
     )
 
@@ -949,7 +1040,8 @@ type Mutation {
 
   """
   Stops a person using one service, from the next time their token
-  for it is renewed. Their other services are left as they are.
+  for it is renewed. Their other services are left as they are, and
+  so is their place in the tenancy group, also after the last one.
   """
   removeServiceAccess(
     id: ID!
@@ -967,15 +1059,18 @@ type Mutation {
     )
 
   """
-  Takes a person out of every tenancy group and every service at
-  once. The person stays on the list, with who invited them, and so
-  do the people they invited. Their ways to sign in and their
-  addresses stay theirs, so let in again later, they are this same
-  person.
+  Takes a person out altogether: out of the tenancy group and every
+  service at once, from the next time a token of theirs is renewed.
+  The person stays on the list, with who invited them, and so do the
+  people they invited. Their ways to sign in and their addresses stay
+  theirs, so let in again later, with `allowService` or an invite
+  code, they are this same person. To let somebody else use an
+  address of theirs, use `releaseAddress`.
 
   Invites that wait for one of their addresses and account codes that
-  wait for them are withdrawn, for every service. A waiting invite
-  code isn't tied to a person: withdraw one they may have yourself.
+  wait for them are withdrawn. An invite for an address you let go of
+  isn't: it is for somebody else. A waiting invite code isn't tied to
+  a person: withdraw one they may have yourself.
   """
   removePerson(
     id: ID!
@@ -997,60 +1092,74 @@ type Mutation {
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
         "framework-runtime:requirements.memberships.invited-by"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
       ]
     )
 
   """
   Says who a sign-in to a service is, their role in that service and
   which tenancy groups they work in there, as things are at this
-  moment. For the membership Action only.
+  moment. For the membership Action only, at every sign-in and
+  renewal.
 
-  When an invite by address waits for `email`, it is used first. A
-  sign-in that belongs to nobody becomes a new person, never another
-  way in to someone else's account. The person joins the tenancy
-  group and may use the services the invite opens. Someone who may
-  use one of them already keeps their role there. It isn't used for a
-  person who is in no tenancy group. If that doesn't open the service
-  signed in to, nothing changes and the invite still waits.
+  1. When an invite by address waits for `address`, it is a Google
+     sign-in and Google vouches for the address, the invite is used
+     first, unless the sign-in would be refused even so. A sign-in
+     that belongs to nobody becomes a new person. A person who is let
+     in already may use the services it opens too, and keeps the role
+     they have in any they may use. It isn't used for a removed
+     person, nor for one the owner ever let go of the address from,
+     let in again or not: then it still waits.
+  2. The sign-in gets in if it is then an active way to sign in of a
+     person who may use the service. Its address, when verified and
+     nobody's, becomes that person's, and an invite that still waits
+     for it is withdrawn. When it isn't verified, or is another
+     person's, the person gets in all the same and no address
+     changes hands. The same goes for an address the owner ever let
+     go of from this person, while an invite waits for it: that
+     invite is for somebody else and still waits.
+  3. Otherwise it is refused and nothing changes, so the invite of
+     step 1 still waits.
 
-  A sign-in that belongs to nobody and comes without `verifiedEmail`
+  A sign-in that belongs to nobody and whose address isn't verified
   gets `VerifiedAddressNeeded`, before anything else is looked at.
-  One that belongs to a person needs none.
+  Every other refusal is `InviteNeeded`. A sign-in that belongs to
+  nobody and has a verified address of some person's never becomes a
+  new person or a way to sign in to theirs: `InviteNeeded` then says
+  which provider that person signs in with, so that they can be told
+  before they are asked for a code.
 
-  A sign-in that belongs to nobody but has an address that is some
-  person's never becomes a new person: it gets `InviteNeeded`. So
-  does a way to sign in that was taken off an account, whatever waits
-  for `email`.
+  `audience` is the one the issuer is issuing this token for, as the
+  issuer itself says and as the Action's settings list it, never what
+  the request asked for. For one the settings don't list, the Action
+  refuses the sign-in without calling. One that isn't known here is a
+  service nobody may use. `issuer` and `subject` are the token's `iss`
+  and the issuer's own ID for the sign-in, such as
+  "google-oauth2|1059". One of the three that breaks its format is
+  bad input. These two, `address` and `providerVouches` come from the
+  issuer's own record of this sign-in, never from a form field.
 
-  `audience` is the audience of the service signed in to. `issuer`
-  and `subject` are the token's `iss` and the issuer's own ID for the
-  sign-in. One that is empty or over 500 characters is bad input.
-
-  `email` is given only when it is a Google sign-in and Google says
-  the address is verified. `verifiedEmail` is an address that any
-  provider says is verified. Leave out what isn't so. An address that
-  isn't in the form of one counts as left out. Two addresses are the
-  same when they differ only in capitals, how a character is
-  composed, how the domain is written ("bücher.example" or its ASCII
-  form) or a dot at its end. Dots and plus tags before the @ count.
-
-  `verifiedEmail` becomes the person's when it is nobody's, and an
-  invite that waits for it is withdrawn. When it is another person's,
-  a sign-in that is known still gets in, and the address stays where
-  it is.
+  `address` is the one the provider gave at this sign-in, whether or
+  not it is verified. Leave it out when there is none. One that isn't
+  in the form of an address counts as left out.
+  `providerVouches` is whether the provider says that the person holds
+  it. For an email address and a password it is ignored: true counts
+  as false, because only a message of ours verifies that one, and
+  `recordVerifiedAddress` is how that gets here.
   """
   resolveSignIn(
     audience: String!
     issuer: String!
     subject: String!
-    email: String
-    verifiedEmail: String
+    address: String
+    providerVouches: Boolean!
   ): ResolveSignInPayload!
     @effect(kind: DESTRUCTIVE, idempotent: true)
     @allow(roles: [SCRIPT])
     @spec(
       creates: [
         "entities.person"
+        "entities.person-address"
         "entities.sign-in-method"
         "entities.membership"
         "entities.service-access"
@@ -1058,14 +1167,22 @@ type Mutation {
       performs: [
         "entities.invite.lifecycles.status.transitions.accept-address"
       ]
+      changes: [
+        "entities.sign-in-method.properties.verified-address"
+      ]
       enforces: [
-        "entities.person.rules.vouched-address"
+        "entities.person.rules.verified-first"
+        "entities.person.rules.invited-only"
+        "entities.person.rules.in-the-group"
+        "entities.person.rules.invitation-kept"
+        "entities.person-address.identity"
+        "entities.person-address.rules.verified-first"
+        "entities.person-address.rules.stays"
+        "entities.invite.rules.google-only"
         "entities.invite.rules.address-ends-waiting"
+        "entities.invite.rules.not-for-last-holder"
         "entities.invite.rules.readmits-nobody"
         "entities.sign-in-method.identity"
-        "entities.person.rules.invited-only"
-        "entities.person.rules.invitation-kept"
-        "entities.person.rules.own-addresses"
       ]
       serves: [
         "framework-runtime:requirements.memberships.current-groups-in-token"
@@ -1080,58 +1197,74 @@ type Mutation {
   """
   Lets a sign-in into a service with a code someone typed, an invite
   code or an account code, and then answers as `resolveSignIn` does.
-  For the membership Action only.
+  For the membership Action only, after `resolveSignIn` answered
+  `InviteNeeded`.
 
   It first does all that `resolveSignIn` does. If that lets the
-  sign-in in, that is the answer and the code is left unused. If that
-  is `VerifiedAddressNeeded`, that is the answer too, whatever the
-  code. Otherwise an invite code is used as an invite by address
-  would be, and an account code makes the sign-in one more way to
-  sign in to its person's account.
+  sign-in in, that is the answer and the code is left unused, so a
+  repeat for the same sign-in answers the same. If that is
+  `VerifiedAddressNeeded`, that is the answer too, and the code isn't
+  looked at. Otherwise the code has to be one of these, and still
+  wait:
 
-  - An account code works only for a sign-in that belongs to nobody
-    or was taken off that same account, and only when `verifiedEmail`
-    isn't another person's.
-  - An invite code never works for a sign-in that was taken off an
-    account. With one that is good, a sign-in that belongs to nobody
-    but has an address that is some person's gets `InviteNeeded`. A
-    bad code gets `CodeRefused`, so this tells that the code is good.
-    That is the one accepted exception to never saying so: whoever
-    holds the code already has it, and has to be told of the account
-    they have.
-  - An account code adds the sign-in to the account first, and the
-    person's access is looked at after that. If they may not use the
-    service signed in to, it is `CodeRefused` and nothing is added.
+  - An invite code that opens this service, for a sign-in that
+    belongs to nobody and whose address is nobody's: it becomes a new
+    person.
+  - An invite code that opens this service, for an active way to sign
+    in of a person: they may use the services it opens too, and keep
+    the role they have in any they may use. A removed person is let
+    back in, as the same person. The address of the sign-in doesn't
+    matter here, verified or not and whoever has it.
+  - An account code of a person who may use this service, for a
+    sign-in that belongs to nobody and whose address is nobody's or
+    that person's: it becomes one more way to sign in to their
+    account. Not while an invite waits for the address and the owner
+    ever let go of it from that person.
 
-  Whenever the sign-in isn't let in, the code still waits. Of two
-  sign-ins using one code at the same moment, one gets in. In `code`,
-  capitals, spaces and hyphens don't matter, O is read as 0, and I
-  and L as 1. A code in any other form is refused like an unknown
-  one.
+  Once the code lets the sign-in in, step 2 of `resolveSignIn`
+  applies to its address, as for anyone who gets in.
 
-  `audience` is the audience of the service signed in to. `issuer`
-  and `subject` are the token's `iss` and the issuer's own ID for the
-  sign-in. One that is empty or over 500 characters is bad input.
+  When an invite code lets the sign-in in, an invite by address that
+  waits for its address and that it could use, as step 1 of
+  `resolveSignIn` says, is used too, as if just before the code: a
+  new person is then the one that invite makes. When an account code
+  does, such an invite is withdrawn.
 
-  `email` is given only when it is a Google sign-in and Google says
-  the address is verified. `verifiedEmail` is an address that any
-  provider says is verified. Leave out what isn't so. An address that
-  isn't in the form of one counts as left out. Two addresses are the
-  same when they differ only in capitals, how a character is
-  composed, how the domain is written ("bücher.example" or its ASCII
-  form) or a dot at its end. Dots and plus tags before the @ count.
+  Anything else is `CodeRefused`, always the same answer: also when
+  the code is good but the sign-in belongs to nobody and the address
+  is another person's, and for a way to sign in that was taken off,
+  whatever the code. Then nothing changes and the code still waits.
+  Of two sign-ins using one code at the same moment, one gets in and
+  the other is refused.
 
-  `verifiedEmail` becomes the person's when it is nobody's, and an
-  invite that waits for it is withdrawn. When it is another person's,
-  a sign-in that is known still gets in, and the address stays where
-  it is.
+  In `code`, capitals, spaces and hyphens don't matter, O is read as
+  0, and I and L as 1. A code in any other form is refused like an
+  unknown one.
+
+  `audience` is the one the issuer is issuing this token for, as the
+  issuer itself says and as the Action's settings list it, never what
+  the request asked for. For one the settings don't list, the Action
+  refuses the sign-in without calling. One that isn't known here is a
+  service nobody may use. `issuer` and `subject` are the token's `iss`
+  and the issuer's own ID for the sign-in, such as
+  "google-oauth2|1059". One of the three that breaks its format is
+  bad input. These two, `address` and `providerVouches` come from the
+  issuer's own record of this sign-in, never from a form field.
+
+  `address` is the one the provider gave at this sign-in, whether or
+  not it is verified. Leave it out when there is none. One that isn't
+  in the form of an address counts as left out.
+  `providerVouches` is whether the provider says that the person holds
+  it. For an email address and a password it is ignored: true counts
+  as false, because only a message of ours verifies that one, and
+  `recordVerifiedAddress` is how that gets here.
   """
   useSignInCode(
     audience: String!
     issuer: String!
     subject: String!
-    email: String
-    verifiedEmail: String
+    address: String
+    providerVouches: Boolean!
     code: String!
   ): UseSignInCodePayload!
     @effect(kind: DESTRUCTIVE, idempotent: true)
@@ -1139,6 +1272,7 @@ type Mutation {
     @spec(
       creates: [
         "entities.person"
+        "entities.person-address"
         "entities.sign-in-method"
         "entities.membership"
         "entities.service-access"
@@ -1146,24 +1280,68 @@ type Mutation {
       performs: [
         "entities.invite.lifecycles.status.transitions.use-code"
         "entities.account-code.lifecycles.status.transitions.use"
-        "entities.sign-in-method.lifecycles.status.transitions.put-back"
+      ]
+      changes: [
+        "entities.sign-in-method.properties.verified-address"
+        "entities.person.properties.default-tenancy-group"
       ]
       enforces: [
-        "entities.person.rules.vouched-address"
+        "entities.person.rules.verified-first"
+        "entities.person.rules.invited-only"
+        "entities.person.rules.in-the-group"
+        "entities.person.rules.invitation-kept"
+        "entities.person-address.identity"
+        "entities.person-address.rules.verified-first"
+        "entities.person-address.rules.stays"
+        "entities.invite.rules.google-only"
         "entities.invite.rules.address-ends-waiting"
+        "entities.invite.rules.not-for-last-holder"
         "entities.invite.rules.readmits-nobody"
         "entities.sign-in-method.identity"
-        "entities.person.rules.invited-only"
-        "entities.person.rules.invitation-kept"
-        "entities.person.rules.own-addresses"
-        "entities.account-code.rules.only-a-new-way"
         "entities.sign-in-method.rules.added-by-code"
+        "entities.account-code.rules.only-a-new-way"
       ]
       serves: [
         "framework-runtime:requirements.memberships.invited-people-only"
         "framework-runtime:requirements.memberships.invited-by"
         "framework-runtime:requirements.memberships.one-sign-in"
         "framework-runtime:requirements.memberships.current-groups-in-token"
+        "framework-runtime:requirements.memberships.several-ways-to-sign-in"
+      ]
+    )
+
+  """
+  Records that a message of ours verified an address for a sign-in:
+  the person typed back what it said, in the sign-in that asked for
+  it. From then on the address counts as verified whenever this same
+  sign-in brings it, so nobody is asked twice. Another address of the
+  sign-in, or this one at another sign-in, has to be verified again.
+  For the membership Action only.
+
+  It lets nobody in and gives nobody the address: call
+  `resolveSignIn` next. Recording it again changes nothing, and
+  `verifiedAt` stays the first time.
+
+  `issuer` and `subject` are the token's `iss` and the issuer's own ID
+  for the sign-in, and `address` is the one the provider gave at this
+  sign-in, which is where the message went. One that breaks its
+  format is bad input.
+  """
+  recordVerifiedAddress(
+    issuer: String!
+    subject: String!
+    address: String!
+  ): RecordVerifiedAddressPayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [SCRIPT])
+    @spec(
+      creates: [
+        "entities.address-verification"
+      ]
+      enforces: [
+        "entities.address-verification.identity"
+      ]
+      serves: [
         "framework-runtime:requirements.memberships.several-ways-to-sign-in"
       ]
     )
@@ -1174,33 +1352,16 @@ input ServiceWithRole {
   role: ServiceAccessRole! = MEMBER
 }
 
-type AddServicePayload {
+type MakeServiceKnownPayload {
   service: Service
-  errors: [AddServiceError!]!
 }
-
-union AddServiceError = AudienceTaken
-
-type RenameServicePayload {
-  service: Service
-  errors: [RenameServiceError!]!
-}
-
-union RenameServiceError = NotFound
-
-type ChangeServiceAudiencePayload {
-  service: Service
-  errors: [ChangeServiceAudienceError!]!
-}
-
-union ChangeServiceAudienceError = NotFound | AudienceTaken
 
 type CreateTenancyGroupPayload {
   tenancyGroup: TenancyGroup
   errors: [CreateTenancyGroupError!]!
 }
 
-union CreateTenancyGroupError = TenancyGroupIdTaken
+union CreateTenancyGroupError = TenancyGroupExists
 
 type RenameTenancyGroupPayload {
   tenancyGroup: TenancyGroup
@@ -1209,6 +1370,13 @@ type RenameTenancyGroupPayload {
 
 union RenameTenancyGroupError = NotFound
 
+type RemoveTenancyGroupPayload {
+  id: ID
+  errors: [RemoveTenancyGroupError!]!
+}
+
+union RemoveTenancyGroupError = NotFound | TenancyGroupUsed
+
 type AddPersonByAddressPayload {
   invite: Invite
   errors: [AddPersonByAddressError!]!
@@ -1216,7 +1384,7 @@ type AddPersonByAddressPayload {
 
 union AddPersonByAddressError =
   | NotFound
-  | TenancyGroupNotNamed
+  | TenancyGroupNeeded
   | AddressAlreadyWaiting
   | AddressTaken
   | PersonIdTaken
@@ -1230,7 +1398,7 @@ type CreateInviteCodePayload {
   errors: [CreateInviteCodeError!]!
 }
 
-union CreateInviteCodeError = NotFound | TenancyGroupNotNamed
+union CreateInviteCodeError = NotFound | TenancyGroupNeeded
 
 type WithdrawInvitePayload {
   invite: Invite
@@ -1264,15 +1432,18 @@ type EndSignInMethodPayload {
 
 union EndSignInMethodError =
   | NotFound
-  | SignInMethodReleased
+  | SignInMethodEnded
   | LastSignInMethod
 
-type ReleaseSignInMethodPayload {
-  signInMethod: SignInMethod
-  errors: [ReleaseSignInMethodError!]!
+type ReleaseAddressPayload {
+  personAddress: PersonAddress
+  errors: [ReleaseAddressError!]!
 }
 
-union ReleaseSignInMethodError = NotFound | LastSignInMethod
+union ReleaseAddressError =
+  | NotFound
+  | AddressLetGo
+  | PersonNotRemoved
 
 type RenamePersonPayload {
   person: Person
@@ -1280,20 +1451,6 @@ type RenamePersonPayload {
 }
 
 union RenamePersonError = NotFound
-
-type AddMemberPayload {
-  membership: Membership
-  errors: [AddMemberError!]!
-}
-
-union AddMemberError = NotFound
-
-type RemoveMemberPayload {
-  id: ID
-  errors: [RemoveMemberError!]!
-}
-
-union RemoveMemberError = NotFound
 
 type AllowServicePayload {
   serviceAccess: ServiceAccess
@@ -1325,6 +1482,15 @@ union RemovePersonError = NotFound
 
 type ResolveSignInPayload {
   signIn: SignIn
+  """
+  True exactly when the sign-in brought an address that isn't
+  verified for it. False when it is verified, or there is none. The
+  person is in either way. It tells nothing about who has the
+  address, the person included. Once it is verified, it becomes
+  theirs only if step 2 of `resolveSignIn` gives it to them, so don't
+  promise them that. Null when `signIn` is.
+  """
+  addressUnverified: Boolean
   errors: [ResolveSignInError!]!
 }
 
@@ -1332,24 +1498,15 @@ union ResolveSignInError = VerifiedAddressNeeded | InviteNeeded
 
 type UseSignInCodePayload {
   signIn: SignIn
+  """As in `ResolveSignInPayload`."""
+  addressUnverified: Boolean
   errors: [UseSignInCodeError!]!
 }
 
-union UseSignInCodeError =
-  | VerifiedAddressNeeded
-  | InviteNeeded
-  | CodeRefused
+union UseSignInCodeError = VerifiedAddressNeeded | CodeRefused
 
-"""
-A service has this audience already: `service`.
-"""
-type AudienceTaken implements Error
-  @spec(
-    path:
-      "entities.service.identity"
-  ) {
-  message: String!
-  service: Service!
+type RecordVerifiedAddressPayload {
+  addressVerification: AddressVerification
 }
 
 """
@@ -1371,33 +1528,10 @@ removed.
 type AddressTaken implements Error
   @spec(
     path:
-      "entities.person.rules.own-addresses"
+      "entities.person-address.rules.no-invite-while-held"
   ) {
   message: String!
   person: Person!
-}
-
-"""
-No tenancy group was named, and there are none or several. The
-message says which.
-"""
-type TenancyGroupNotNamed implements Error
-  @spec(
-    path:
-      "entities.invite.rules.group-known"
-  ) {
-  message: String!
-}
-
-"""
-A tenancy group has this ID already.
-"""
-type TenancyGroupIdTaken implements Error
-  @spec(
-    path:
-      "entities.tenancy-group.rules.own-id"
-  ) {
-  message: String!
 }
 
 """
@@ -1408,6 +1542,63 @@ type PersonIdTaken implements Error
   @spec(
     path:
       "entities.person.rules.own-id"
+  ) {
+  message: String!
+}
+
+"""
+There is no tenancy group yet for the person to join.
+"""
+type TenancyGroupNeeded implements Error
+  @spec(
+    path:
+      "entities.invite.rules.group-first"
+  ) {
+  message: String!
+}
+
+"""
+There is a tenancy group already: `tenancyGroup`.
+"""
+type TenancyGroupExists implements Error
+  @spec(
+    path:
+      "entities.tenancy-group.identity"
+  ) {
+  message: String!
+  tenancyGroup: TenancyGroup!
+}
+
+"""
+An invite was made, so the tenancy group stays.
+"""
+type TenancyGroupUsed implements Error
+  @spec(
+    path:
+      "entities.tenancy-group.rules.removed-only-unused"
+  ) {
+  message: String!
+}
+
+"""
+The address was let go of already: `personAddress`.
+"""
+type AddressLetGo implements Error
+  @spec(
+    path:
+      "entities.person-address.lifecycles.status.transitions.let-go"
+  ) {
+  message: String!
+  personAddress: PersonAddress!
+}
+
+"""
+The person isn't removed, so their addresses stay theirs.
+"""
+type PersonNotRemoved implements Error
+  @spec(
+    path:
+      "entities.person-address.rules.let-go-when-removed"
   ) {
   message: String!
 }
@@ -1437,10 +1628,9 @@ type AccountCodeNotWaiting implements Error
 }
 
 """
-The way to sign in was released: `signInMethod`. It is nobody's any
-more.
+The way to sign in was taken off already: `signInMethod`.
 """
-type SignInMethodReleased implements Error
+type SignInMethodEnded implements Error
   @spec(
     path:
       "entities.sign-in-method.lifecycles.status.transitions.end"
@@ -1461,26 +1651,26 @@ type LastSignInMethod implements Error
 }
 
 """
-This sign-in belongs to nobody yet, and no provider vouches for an
-address of it. Whether it has an invite wasn't looked at. The
-person has to verify their address and sign in again.
+This sign-in belongs to nobody yet, and its address isn't verified:
+no provider vouches for it and no message of ours verified it for
+this sign-in, or there is no address. Whether it has an invite or a
+good code wasn't looked at.
 """
 type VerifiedAddressNeeded implements Error
   @spec(
     path:
-      "entities.person.rules.vouched-address"
+      "entities.person.rules.verified-first"
   ) {
   message: String!
 }
 
 """
 This sign-in can't use this service, and no waiting address lets it
-in. It never says why. `existingAccountProvider` is set only when
-the sign-in belongs to nobody and its `verifiedEmail` is an address
-of a person who is in a tenancy group, brought by a way to sign in
-that is still active: it is that one's provider, such as
-"google-oauth2", so that the person can be offered to sign in with
-it. Otherwise it is null.
+in. The message never says why. `existingAccountProvider` is set only
+when the sign-in belongs to nobody and its verified address is some
+person's: it is a provider that person signs in with, such as
+"google-oauth2" or "oauth2|discord". Otherwise it is null. Nothing in
+the answer says that the person was removed.
 """
 type InviteNeeded implements Error
   @spec(
@@ -1489,12 +1679,16 @@ type InviteNeeded implements Error
   ) {
   message: String!
   existingAccountProvider: String
+    @spec(
+      path:
+        "entities.person.definitions.provider-for-address"
+    )
 }
 
 """
-The code is unknown, used, lapsed, withdrawn, for another service
-or not for this sign-in, or the account it is for may not use this
-service. It never says which.
+The code doesn't let this sign-in in. The answer and its message are
+the same whatever the reason, and never say whether the code was ever
+good.
 """
 type CodeRefused implements Error
   @spec(

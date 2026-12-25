@@ -4,9 +4,9 @@ description: >
   Someone the owner let in: one account, which is who they are to
   every service. Its ID is the user ID in each of them. A person has
   one or more ways to sign in. They are never deleted: removing one
-  ends their memberships and their access to services, and keeps the
-  account, its addresses and who invited them.
-synonyms: [account]
+  ends their membership and their access to services, and keeps the
+  account, its ways to sign in, its addresses and who invited them.
+synonyms: [account, umbrella account]
 identity:
   same-when: >
     Two sign-ins are the same person exactly when each is a
@@ -18,7 +18,7 @@ identity:
   serves:
     - framework-runtime:requirements.memberships.one-sign-in
     - framework-runtime:requirements.memberships.several-ways-to-sign-in
-label: "{properties.name}"
+label: "{properties.name}, joined {properties.joined-at}"
 properties:
   name:
     meaning: >
@@ -37,7 +37,7 @@ properties:
   default-tenancy-group:
     meaning: >
       the tenancy group they work in when they name none; empty
-      exactly when they are in no tenancy group
+      exactly when they were removed and not let back in
     type: entities.tenancy-group
     set-by: system
   invite:
@@ -65,88 +65,75 @@ rules:
       No two people have the same ID, and no two waiting invites are
       to give the same one. The owner may choose a new person's in
       their {entities.invite.properties.person-id}, so that it can be
-      the user ID a service already knows them by; it never changes
+      the user ID a service already knows them by. It never changes
       afterwards.
     scope: records
     serves:
       - framework-runtime:requirements.memberships.one-sign-in
+      - framework-runtime:requirements.memberships.owner-manages
   invited-only:
     rule: >
       A sign-in is let into a service only when it is an active
-      {entities.sign-in-method} of a person who is in at least one
-      tenancy group and may use that service. A person is made only
-      by an invite that opens the service signed in to.
+      {entities.sign-in-method} of a person who may use that service.
+      A person is made only when an invite that opens the service
+      signed in to is used at that moment. A sign-in that isn't let in
+      changes nothing.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.invited-people-only
       - framework-runtime:requirements.memberships.current-groups-in-token
-  default-is-own:
+  in-the-group:
     rule: >
-      {properties.default-tenancy-group} is a tenancy group the
-      person is a member of. When they leave it, the one they joined
-      first among those that remain takes its place.
+      Everyone who may use a service is in the tenancy group, and it
+      is their {properties.default-tenancy-group}. Being let in puts
+      them in it, and only being removed takes them out.
     scope: entities
     serves:
+      - framework-runtime:requirements.memberships.invited-people-only
       - framework-runtime:requirements.memberships.current-groups-in-token
-      - framework-runtime:requirements.memberships.owner-manages
   keeps-a-way-in:
     rule: >
       The last active {entities.sign-in-method} of a person is never
-      taken off. Only when the person is in no tenancy group may the
-      owner release it.
+      taken off, a removed person's included.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in
-  own-addresses:
-    rule: >
-      No two people have the same address among their
-      {definitions.addresses}, even when both sign in at the same
-      moment. An address stays its person's when their sign-in brings
-      another one later, and when they are removed. Only the owner
-      ends that, by releasing the ways to sign in that bring it. No
-      invite is made for an address that is some person's.
-    scope: records
-    serves:
-      - framework-runtime:requirements.memberships.several-ways-to-sign-in
-  vouched-address:
+  verified-first:
     rule: >
       A sign-in that belongs to nobody becomes a person, or joins one,
-      only when a provider vouches for an address of it. One that
-      belongs to a person already gets in without.
+      only with an address that is verified for it, as
+      {entities.address-verification.definitions.verified-address}
+      says. One that belongs to a person already gets in without.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in
   removal-ends-waiting:
     rule: >
       Removing a person withdraws, at the same moment, every
-      {entities.invite} that waits for one of their
-      {definitions.addresses} and every {entities.account-code} that
-      waits for them.
+      {entities.invite} that waits for an address of theirs and
+      every {entities.account-code} that waits for them. An address
+      that was let go of isn't theirs any more, so an invite for it
+      still waits.
     scope: entities
     serves:
-      - framework-runtime:requirements.memberships.invited-people-only
+      - framework-runtime:requirements.memberships.owner-manages
   invitation-kept:
     rule: >
       {properties.invite}, {properties.invited-by-person} and
       {properties.joined-at} are written together with the person,
-      and never change or go away
-      afterwards, whatever happens to the invite, the person or the
-      one who invited them.
+      and never change or go away afterwards, whatever happens to the
+      invite, the person or the one who invited them.
     serves:
       - framework-runtime:requirements.memberships.invited-by
 definitions:
-  addresses:
+  provider-for-address:
     kind: measure
     definition: >
-      Every address that a provider vouched for when the person
-      signed in and that was nobody else's, in the form addresses
-      are compared in. Two are the same when they are the same
-      character for character once white space at either end is taken
-      off, capitals are lower case, characters are in Unicode's form
-      NFC, and the domain is in its ASCII form with no dot at its
-      end: "Ann@Bücher.example." and "ann@xn--bcher-kva.example".
-      Dots and plus tags before the @ count: "a.nn@example.org" and
-      "ann+x@example.org" are other addresses than "ann@example.org".
+      For an address that is theirs, the
+      {entities.sign-in-method.properties.provider} of one of their
+      active ways to sign in: the first added of those whose
+      {entities.sign-in-method.properties.verified-address} it is, or
+      if there is none, the first added of them all.
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in
 history:

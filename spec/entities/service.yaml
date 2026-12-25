@@ -2,16 +2,26 @@ format: https://github.com/clarabstract/spec-component/blob/v0.5/references/enti
 entity: service
 description: >
   One service that asks who its callers are, and that people can be
-  let into.
+  let into. The membership Action makes it known the first time
+  someone tries to sign in to it. Being known lets nobody in. A
+  service is never removed.
 identity:
   same-when: >
     Two services are the same when their {properties.audience} is the
-    same, character for character.
+    same, character for character, even when both are made known at
+    the same moment. A service whose audience changes is another
+    service, which nobody has been let into yet.
   referred-to-as: >
-    By name: "Wishlist".
-label: "{properties.name}"
+    By name and audience: "Wishlist
+    (https://wishlist.example.org/mcp)".
+  serves:
+    - framework-runtime:requirements.memberships.owner-manages
+label: "{properties.name} ({properties.audience})"
 properties:
   name:
+    meaning: >
+      what the membership Action's settings call it; only text for
+      people, and two services may have the same
     type: short-text
     required: true
     limits:
@@ -22,5 +32,6 @@ properties:
       "https://wishlist.example.org/mcp"
     type: short-text
     required: true
+    changeable: false
     limits:
       format: 1 to 500 characters, none of them white space

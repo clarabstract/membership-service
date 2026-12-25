@@ -1,0 +1,96 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: person-address
+description: >
+  One email address that belongs to one person. It becomes theirs
+  when a sign-in of theirs brings it verified, and stays theirs until
+  the owner lets go of it. It lets nobody in by itself. It is let go
+  of, never deleted, so that an invite made for it afterwards isn't
+  used for anyone who had it.
+identity:
+  same-when: >
+    Two that are held are the same when their addresses are the same,
+    whoever they belong to: so an address is one person's at most,
+    even when two people sign in with it at the same moment. One gets
+    it, and the other is treated as if it had been taken before. One
+    that was let go of doesn't count.
+
+    Addresses are compared in lower case, by Unicode's own mapping
+    and not a language's, and otherwise character for character:
+    "Ann@Example.org" and "ann@example.org" are the same. Dots and
+    plus tags count: "a.nn@example.org" and "ann+x@example.org" are
+    other addresses than "ann@example.org".
+  referred-to-as: >
+    By the address: "ann@example.org".
+  serves:
+    - framework-runtime:requirements.memberships.several-ways-to-sign-in
+label: "{properties.address}"
+properties:
+  person:
+    type: entities.person
+    required: true
+    set-by: system
+    changeable: false
+  address:
+    meaning: in the form addresses are compared in
+    type: short-text
+    required: true
+    changeable: false
+    limits:
+      format: as {entities.address-verification.properties.address}
+    sensitivity: personal
+    sensitivity-category: contact
+    untrusted: true
+  status:
+    type: lifecycles.status
+lifecycles:
+  status:
+    starts: states.held
+    states:
+      held: it is this person's, and nobody else can have it
+      let-go: it was this person's, and is free for somebody else
+    transitions:
+      let-go:
+        from: states.held
+        to: states.let-go
+        serves:
+          - framework-runtime:requirements.memberships.owner-manages
+          - framework-runtime:requirements.memberships.several-ways-to-sign-in
+    final: [states.let-go]
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+rules:
+  verified-first:
+    rule: >
+      An address becomes a person's only when it is verified for a
+      sign-in, as
+      {entities.address-verification.definitions.verified-address}
+      says, that sign-in gets the person in, and it is nobody's then.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+  stays:
+    rule: >
+      It stays its person's when their sign-in brings another one
+      later, when that way to sign in is taken off, and when they are
+      removed.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+  let-go-when-removed:
+    rule: >
+      The owner lets go of one only while its person is removed.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.owner-manages
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+  no-invite-while-held:
+    rule: >
+      No {entities.invite} is made for an address that is some
+      person's.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.several-ways-to-sign-in
+history:
+  retention: >
+    for as long as the membership service runs, also once the person
+    is removed or it was let go of

@@ -11,11 +11,11 @@ memberships:
     an admin gets every role it declares there, and a member gets no
     more than CHAT. A change the owner makes reaches a person's
     token the next time it is renewed, and someone who may no longer
-    use the service, or is in no tenancy group any more, then gets
-    no token. When the membership service can't answer, the sign-in
-    or renewal fails and says to try again: it never goes through
-    with older or guessed tenancy groups. The service's script keeps
-    working then, with its one fixed tenancy group.
+    use the service then gets no token. When the membership service
+    can't answer, the sign-in or renewal fails and says to try
+    again: it never goes through with older or guessed tenancy
+    groups. The service's script keeps working then, with its one
+    fixed tenancy group.
   invited-by: >
     For every person it is recorded who invited them, by which code
     or address, and when, from the first person on. That is written
@@ -31,21 +31,22 @@ memberships:
     to have let them into that service. The owner does it in one of
     two ways. They add the person by Google address, who then gets
     in by signing in with that Google account, with nothing to fill
-    in. Or they give the person an invite code, which the person
-    types once, on a screen that asks for it when they first sign in
-    to a service they can't use yet, whichever way they sign in.
-    Either way the owner has chosen which services it opens, and for
-    each whether the person is an admin or a member of it. They join
-    the one tenancy group there is, without the owner having to pick
-    it. From then on the person is known by the account they signed
-    in with and not by its address, so someone who gets the address
-    later doesn't get in as them, and a login of any other kind that
-    gives the same address never does. A code works for one person,
-    and stops working after 30 days or when the owner withdraws it;
-    an address the owner added stops working the same way if nobody
-    has signed in with it. Anyone else gets no token, and is told
-    that they need an invite, but not whether a code or an address
-    was ever good.
+    in, unless an account that signs in another way already has that
+    address. Or they give the person an invite code, which the
+    person types once, on a screen that asks for it when they first
+    sign in to a service they can't use yet, whichever way they sign
+    in. Either way the owner has chosen which services it opens, and
+    for each whether the person is an admin or a member of it. They
+    join the one tenancy group there is, without the owner having to
+    pick it. From then on the person is known by the account they
+    signed in with and not by its address, so someone who gets the
+    address later doesn't get in as them, and a login of any other
+    kind that gives the same address never does. A code works for
+    one person, and stops working after 30 days or when the owner
+    withdraws it; an address the owner added stops working the same
+    way if nobody has signed in with it. Anyone else gets no token,
+    and is told that they need an invite, but not whether a code or
+    an address was ever good.
   named-groups: >
     Every tenancy group has a name, which the owner can change. The
     admin page says which tenancy group a person is working in by
@@ -54,16 +55,15 @@ memberships:
     name can pass for another group. A token without names still
     works, and the page then shows the ID. A changed name shows once
     the token is renewed. A name is only text for people: it never
-    decides who may do what, and is never put where a chat model
-    reads instructions.
+    decides who may do what.
   one-sign-in: >
     A person has one sign-in for all the services that use the
     membership service: the same account and the same internal user
-    ID everywhere. Google comes first on the sign-in page. Someone
-    who doesn't want to use an account they already have can make
-    one with an email address and a password there instead, and
-    other providers, such as Microsoft and GitHub, can be added
-    later without changing any service. Getting into another service
+    ID everywhere. The sign-in page offers Google first, then
+    Discord. Someone who doesn't want to use an account they already
+    have can make one with an email address and a password there
+    instead. Other providers, such as Microsoft, can be added later
+    without changing any service. Getting into another service
     later, by a code or because the owner lets them in, adds that
     service to the person they already are, and never makes a second
     one. While the browser is still signed in, going to another
@@ -73,47 +73,64 @@ memberships:
     refused there and still works at the others.
   owner-manages: >
     The owner runs all of this from the membership service's own
-    admin page: lists the services it answers for, names the tenancy
-    group, adds people by address, makes and withdraws invite codes,
-    sees who belongs where, who may use which service and which
-    codes and addresses are still waiting, changes someone between
-    admin and member of a service, makes a code that adds a way to
-    sign in to someone's account, takes one off again, lets go of
-    one so that it can be used for somebody else, puts a person in a
-    tenancy group, and takes them out of it or of a service. Taking
-    a person out altogether also ends every address and account code
-    still waiting for them. When a service moves over from the stub,
-    the owner can give the tenancy group and their own account the
-    IDs its data already has. A code is shown once, when it is made,
-    and is never kept in a form that would let someone who reads the
-    database use it. Nobody else can see or change any of it,
-    whatever service they are an admin of. The owner can always get
-    in there, even when every other service's sign-in is failing.
+    admin page: sees the services it answers for, each of which
+    appears there by itself the first time someone tries to sign in
+    to it, names the tenancy group, adds people by address, makes
+    and withdraws invite codes, sees who belongs where, who may use
+    which service and which codes and addresses are still waiting,
+    changes someone between admin and member of a service, makes a
+    code that adds a way to sign in to someone's account, takes one
+    off again, lets go of a removed account's address so that
+    somebody else can use it, and takes a person out of a service.
+    Taking a person out altogether also ends every address and
+    account code still waiting for them. When a service moves over
+    from the stub, the owner can give the tenancy group and their
+    own account the IDs its data already has. A code is shown once,
+    when it is made, and is never kept in a form that would let
+    someone who reads the database use it. Nobody else can see or
+    change any of it, whatever service they are an admin of. The
+    owner can always get in there, even when every other service's
+    sign-in is failing.
   several-ways-to-sign-in: >
     A person has one account, which is who they are to every
     service, with their profile, tenancy groups and history on it.
-    An account has one or more ways to sign in, such as Google, or
-    an email address and a password kept as a way back in, and each
-    of them gets the person in as the same user. A way to sign in is
-    only ever added on purpose, by someone who shows they can
-    already get into the account: by signing in to it, or with a
-    code made for it, which they type when they first sign in the
-    new way. When someone signs in a new way and the provider
+    An account has one or more ways to sign in, such as Google or
+    Discord, or an email address and a password kept as a way back
+    in, and each of them gets the person in as the same user. A way
+    to sign in is only ever added on purpose, by someone who shows
+    they can already get into the account. For now that takes a code
+    the owner made for it, which they type when they first sign in
+    the new way. When someone signs in a new way and the provider
     vouches for an address that an account already has, they are
     told that they have one and which provider it signs in with, so
-    that they can sign in that way or type a code made for it. The
-    matching address alone never lets anyone in or adds anything. A
-    verified email address belongs to one account at most. So a new
-    sign-in with an address that an account already has is either
-    added to that account or refused, even with a good invite code;
-    it never becomes a second account. An address counts only once
-    it is verified, and someone who signs up with an email address
-    and a password gets in nowhere until they have verified it. An
-    address stays with its account when that account is removed,
-    unless the owner lets go of it on purpose, such as after the
-    wrong person used a code. Someone in no account yet gets in
-    nowhere with an address that isn't verified, even with a good
-    code. Such a code works once and for one day, only for a sign-in
-    that belongs to no account yet. A way to sign in can be taken
-    off an account again, but not the last one, and then it gets
-    nobody in.
+    that they can sign in that way, which gets them in as before and
+    adds nothing, or type a code made for it. The matching address
+    alone never lets anyone in or adds anything. A verified email
+    address belongs to one account at most. So a new sign-in with an
+    address that an account already has is either added to that
+    account or refused, even with a good invite code; it never
+    becomes a second account. An address counts only once it is
+    verified, by the provider or by a message we send to it. When a
+    provider such as Discord gives an address without vouching for
+    it, the person is told so and chooses: verify it with that
+    provider and sign in again, or have us send a message to the
+    address, verify it with that, and go on. Someone who signs up
+    with an email address and a password always gets our message.
+    Whoever made a password for an address they don't hold gets
+    nothing from it, then or after the address's holder takes the
+    password over. That is asked once: a later sign-in with the same
+    account and address doesn't ask again, even if the provider
+    still doesn't vouch for it. Verifying an address that another
+    account has is treated like any other match, so it never lets
+    anyone into that account. When a way to sign in that an account
+    already has later gives a different address, the person still
+    gets in as themselves; the account takes the new address only
+    once it is verified and no other account has it, and no other
+    account loses anything. An address stays with its account when
+    that account is removed, unless the owner lets go of it on
+    purpose, such as after the wrong person used a code. Someone in
+    no account yet gets in nowhere with an address that isn't
+    verified, even with a good code. A code made for an account
+    works once and for one day, only for a sign-in that belongs to
+    no account yet. A way to sign in can be taken off an account
+    again, but not the last one, and then it gets nobody in.

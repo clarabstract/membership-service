@@ -1,6 +1,8 @@
 format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
 entity: membership
-description: That one person is in one tenancy group.
+description: >
+  That one person is in the tenancy group. It starts when they are
+  let in, and ends when the owner removes them.
 identity:
   same-when: >
     Two memberships are the same when they are of the same person in
