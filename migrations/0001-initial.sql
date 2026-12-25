@@ -3,6 +3,13 @@
 -- plain value here: the tenant ID that the other services use. The README
 -- says more. `position` is where a row comes in the order rows were made.
 
+-- An index entry holds at most 2704 bytes. An issuer and a subject can be 1500
+-- each, so the unique indexes below have the SHA-256 of each, one by one, and
+-- two pairs never look the same. An audience, an address or a label fits as it is.
+-- Immutable, though convert_to isn't marked so: UTF8 here never means anything else.
+create function text_hash(value text) returns bytea language sql immutable strict parallel safe
+  return sha256(convert_to(value, 'UTF8'));
+
 -- @spec(entities.tenancy-group)
 create table tenancy_group (
   tenant_id uuid not null,
@@ -13,7 +20,9 @@ create table tenancy_group (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
-  unique (tenant_id, position)
+  unique (tenant_id, position),
+  -- @spec(entities.tenancy-group.identity)
+  constraint tenancy_group_only_one unique (tenant_id)
 );
 
 -- @spec(entities.service)
@@ -38,10 +47,16 @@ create table invite (
   position bigint generated always as identity,
   -- @spec(entities.invite.properties.way-in)
   way_in text not null check (way_in in ('ADDRESS', 'CODE')),
-  -- The awaited address, as comparedAddress in the code gives it, or the maker's words for who gets the code.
+  -- The address, as comparedAddress in the code gives it, or the owner's label for who gets the code.
   intended_for text not null check (char_length(intended_for) between 1 and 254),
   -- @spec(entities.invite.rules.code-kept-as-hash)
   code_hash bytea check (octet_length(code_hash) = 32),
+  -- SHA-256 of the sorted IDs of the services it opens, which tells two codes for the same services.
+  -- refuse_other_services holds it to the rows of invited_service.
+  services_hash bytea not null check (octet_length(services_hash) = 32),
+  -- The group its person joins. As an invite is never deleted, this also keeps the group once one was made.
+  -- @spec(entities.invite.rules.group-first)
+  -- @spec(entities.tenancy-group.rules.removed-only-unused)
   tenancy_group_id uuid not null,
   -- The ID that the person it makes gets, when the owner chose one.
   new_person_id uuid,
@@ -59,6 +74,7 @@ create table invite (
   unique (tenant_id, position),
   unique (tenant_id, code_hash),
   check ((way_in = 'CODE') = (code_hash is not null)),
+  check (way_in = 'ADDRESS' or new_person_id is null),
   check ((status = 'USED') = (used_by_person_id is not null)),
   check ((status = 'USED') = (used_at is not null)),
   foreign key (tenant_id, tenancy_group_id) references tenancy_group (tenant_id, id)
@@ -66,23 +82,31 @@ create table invite (
 -- @spec(entities.invite.identity)
 create unique index invite_same_address on invite (tenant_id, intended_for)
   where way_in = 'ADDRESS' and status = 'WAITING';
+-- @spec(entities.invite.identity)
+create unique index invite_same_code on invite (tenant_id, intended_for, services_hash)
+  where way_in = 'CODE' and status = 'WAITING';
 -- @spec(entities.person.rules.own-id)
 create unique index invite_same_new_person on invite (tenant_id, new_person_id) where status = 'WAITING';
 
--- @spec(entities.invite.definitions.services-opened)
-create table invite_service (
+-- @spec(entities.invited-service)
+create table invited_service (
   tenant_id uuid not null,
   id uuid not null,
+  position bigint generated always as identity,
   invite_id uuid not null,
   service_id uuid not null,
-  -- @spec(entities.invite.definitions.services-as-admin)
-  role text not null check (role in ('ADMIN', 'MEMBER')),
+  -- @spec(entities.invited-service.properties.role)
+  role text not null default 'MEMBER' check (role in ('ADMIN', 'MEMBER')),
   created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
-  unique (tenant_id, invite_id, service_id),
+  unique (tenant_id, position),
+  -- @spec(entities.invited-service.identity)
+  constraint invited_service_same unique (tenant_id, invite_id, service_id),
   foreign key (tenant_id, invite_id) references invite (tenant_id, id),
   foreign key (tenant_id, service_id) references service (tenant_id, id)
 );
+create index invited_service_service on invited_service (tenant_id, service_id);
 
 -- @spec(entities.person)
 create table person (
@@ -90,6 +114,7 @@ create table person (
   id uuid not null,
   position bigint generated always as identity,
   name text not null check (char_length(name) between 1 and 254),
+  -- Null exactly while they are removed.
   default_tenancy_group_id uuid,
   invite_id uuid not null,
   -- Null when the owner invited them directly, which is everyone while only the owner makes invites.
@@ -97,13 +122,16 @@ create table person (
   invited_by_person_id uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  -- @spec(entities.person.rules.own-id)
   primary key (tenant_id, id),
   unique (tenant_id, position),
+  unique (tenant_id, id, default_tenancy_group_id),
   foreign key (tenant_id, invite_id) references invite (tenant_id, id),
   foreign key (tenant_id, invited_by_person_id) references person (tenant_id, id)
 );
 create index person_invite on person (tenant_id, invite_id);
 create index person_invited_by on person (tenant_id, invited_by_person_id);
+-- @spec(entities.invite)
 alter table invite add foreign key (tenant_id, used_by_person_id) references person (tenant_id, id)
   deferrable initially deferred;
 
@@ -115,38 +143,58 @@ create table sign_in_method (
   person_id uuid not null,
   issuer text not null check (char_length(issuer) between 1 and 500),
   subject text not null check (char_length(subject) between 1 and 500),
-  -- The last one the provider vouched for. Information only: person_address says whose an address is.
-  verified_address text not null check (char_length(verified_address) <= 254),
+  -- The last verified one it brought. Information only: person_address says whose an address is.
+  verified_address text not null check (char_length(verified_address) between 1 and 254),
   -- @spec(entities.sign-in-method.lifecycles.status)
-  status text not null default 'ACTIVE' check (status in ('ACTIVE', 'ENDED', 'RELEASED')),
+  status text not null default 'ACTIVE' check (status in ('ACTIVE', 'ENDED')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
   unique (tenant_id, position),
-  unique (tenant_id, person_id, id),
   foreign key (tenant_id, person_id) references person (tenant_id, id)
 );
-
+-- An ended one counts too, so a sign-in is one person's for good.
 -- @spec(entities.sign-in-method.identity)
-create unique index sign_in_method_same_sign_in on sign_in_method (tenant_id, issuer, subject) where status <> 'RELEASED';
+-- @spec(entities.person.identity)
+create unique index sign_in_method_same_sign_in on sign_in_method (tenant_id, text_hash(issuer), text_hash(subject));
+-- Finds a sign-in: the queries compare the subject itself, not its hash.
+create index sign_in_method_subject on sign_in_method (tenant_id, subject);
 create index sign_in_method_person on sign_in_method (tenant_id, person_id);
 
--- @spec(entities.person.definitions.addresses)
+-- @spec(entities.person-address)
 create table person_address (
   tenant_id uuid not null,
   id uuid not null,
-  -- As comparedAddress in the code gives it, like invite.intended_for.
-  address text not null check (char_length(address) <= 254),
+  position bigint generated always as identity,
   person_id uuid not null,
-  -- The way to sign in that brought it first.
-  sign_in_method_id uuid not null,
+  -- As comparedAddress in the code gives it, like invite.intended_for.
+  address text not null check (char_length(address) between 3 and 254),
+  -- @spec(entities.person-address.lifecycles.status)
+  status text not null default 'HELD' check (status in ('HELD', 'LET_GO')),
   created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
-  -- @spec(entities.person.rules.own-addresses)
-  constraint person_address_one_person unique (tenant_id, address),
-  foreign key (tenant_id, person_id, sign_in_method_id) references sign_in_method (tenant_id, person_id, id)
+  unique (tenant_id, position),
+  foreign key (tenant_id, person_id) references person (tenant_id, id)
 );
-create index person_address_person on person_address (tenant_id, person_id);
+-- @spec(entities.person-address.identity)
+create unique index person_address_one_holder on person_address (tenant_id, address) where status = 'HELD';
+create index person_address_person on person_address (tenant_id, person_id, address);
+
+-- @spec(entities.address-verification)
+create table address_verification (
+  tenant_id uuid not null,
+  id uuid not null,
+  issuer text not null check (char_length(issuer) between 1 and 500),
+  subject text not null check (char_length(subject) between 1 and 500),
+  address text not null check (char_length(address) between 3 and 254),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (tenant_id, id)
+);
+-- @spec(entities.address-verification.identity)
+create unique index address_verification_same on address_verification (tenant_id, text_hash(issuer), text_hash(subject), address);
+create index address_verification_address on address_verification (tenant_id, address);
 
 -- @spec(entities.account-code)
 create table account_code (
@@ -184,11 +232,16 @@ create table membership (
   unique (tenant_id, position),
   -- @spec(entities.membership.identity)
   unique (tenant_id, person_id, tenancy_group_id),
-  foreign key (tenant_id, person_id) references person (tenant_id, id),
-  foreign key (tenant_id, tenancy_group_id) references tenancy_group (tenant_id, id)
+  -- What service_access refers to. There is one group, so nobody is in two.
+  unique (tenant_id, person_id),
+  foreign key (tenant_id, tenancy_group_id) references tenancy_group (tenant_id, id),
+  -- The group somebody is in is their default. With the one below, neither is there without the other.
+  -- @spec(entities.person.rules.in-the-group)
+  foreign key (tenant_id, person_id, tenancy_group_id) references person (tenant_id, id, default_tenancy_group_id)
+    deferrable initially deferred
 );
 create index membership_group on membership (tenant_id, tenancy_group_id);
--- @spec(entities.person.rules.default-is-own)
+-- @spec(entities.person.rules.in-the-group)
 alter table person add foreign key (tenant_id, id, default_tenancy_group_id)
   references membership (tenant_id, person_id, tenancy_group_id);
 
@@ -200,14 +253,15 @@ create table service_access (
   person_id uuid not null,
   service_id uuid not null,
   -- @spec(entities.service-access.properties.role)
-  role text not null check (role in ('ADMIN', 'MEMBER')),
+  role text not null default 'MEMBER' check (role in ('ADMIN', 'MEMBER')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
   unique (tenant_id, position),
   -- @spec(entities.service-access.identity)
   unique (tenant_id, person_id, service_id),
-  foreign key (tenant_id, person_id) references person (tenant_id, id),
+  -- @spec(entities.person.rules.in-the-group)
+  foreign key (tenant_id, person_id) references membership (tenant_id, person_id),
   foreign key (tenant_id, service_id) references service (tenant_id, id)
 );
 create index service_access_service on service_access (tenant_id, service_id);
@@ -234,20 +288,134 @@ begin
 end
 $$;
 
--- An address is let go only once a released way to sign in brought it and none that is still the person's does.
--- @spec(entities.person.rules.own-addresses)
-create function refuse_loss_unless_released() returns trigger language plpgsql as $$
+
+-- Run at the end of the transaction, once an invite and the services it opens are all there.
+-- @spec(entities.invited-service.rules.at-least-one)
+create function refuse_other_services() returns trigger language plpgsql as $$
+declare
+  changed uuid;
 begin
-  if exists (
+  if tg_table_name = 'invite' then changed := new.id; else changed := new.invite_id; end if;
+  if (select services_hash from invite where id = changed) is distinct from
+     (select sha256(convert_to(string_agg(service_id::text, ',' order by service_id), 'UTF8'))
+      from invited_service where invite_id = changed) then
+    raise exception 'An invite opens at least one service, all of them named when it is made.' using errcode = 'restrict_violation';
+  end if;
+  return null;
+end
+$$;
+
+-- @spec(entities.person-address.rules.let-go-when-removed)
+create function refuse_letting_go_unless_removed() returns trigger language plpgsql as $$
+begin
+  if exists (select from person p where p.id = old.person_id and p.default_tenancy_group_id is not null) then
+    raise exception 'The person of this address is not removed.' using errcode = 'restrict_violation';
+  end if;
+  return new;
+end
+$$;
+
+-- A verification goes only with an address that was let go of from the person whose sign-in it is for.
+-- @spec(entities.address-verification)
+create function refuse_loss_unless_let_go() returns trigger language plpgsql as $$
+begin
+  if not exists (
     select from sign_in_method m
-    where m.person_id = old.person_id and m.status <> 'RELEASED'
-      and (m.id = old.sign_in_method_id or m.verified_address = old.address)
+    join person_address a on a.person_id = m.person_id
+    where m.issuer = old.issuer and m.subject = old.subject and a.address = old.address and a.status = 'LET_GO'
   ) then
     raise exception 'This row of % is kept as it is.', tg_table_name using errcode = 'restrict_violation';
   end if;
   return old;
 end
 $$;
+
+-- @spec(entities.tenancy-group.rules.chosen-id)
+create trigger kept_columns before update on tenancy_group
+  for each row execute function allow_changes_only_to('name', 'updated_at');
+-- @spec(entities.service)
+create trigger kept_rows before delete on service for each row execute function refuse_loss();
+-- @spec(entities.service)
+create trigger kept_table before truncate on service for each statement execute function refuse_loss();
+-- @spec(entities.service)
+create trigger kept_columns before update on service
+  for each row execute function allow_changes_only_to('name', 'updated_at');
+
+-- @spec(entities.person.rules.invitation-kept)
+create trigger kept_rows before delete on person for each row execute function refuse_loss();
+-- @spec(entities.person.rules.invitation-kept)
+create trigger kept_table before truncate on person for each statement execute function refuse_loss();
+-- @spec(entities.person.rules.invitation-kept)
+-- @spec(entities.person.rules.own-id)
+create trigger kept_columns before update on person
+  for each row execute function allow_changes_only_to('name', 'default_tenancy_group_id', 'updated_at');
+
+-- @spec(entities.invite.rules.kept)
+create trigger kept_rows before delete on invite for each row execute function refuse_loss();
+-- @spec(entities.invite.rules.kept)
+create trigger kept_table before truncate on invite for each statement execute function refuse_loss();
+-- @spec(entities.invite.rules.kept)
+create trigger kept_columns before update on invite
+  for each row execute function allow_changes_only_to('used_by_person_id', 'used_at', 'status', 'updated_at');
+-- @spec(entities.invite.rules.kept)
+create trigger kept_ended before update on invite
+  for each row when (old.status <> 'WAITING') execute function refuse_loss();
+
+-- @spec(entities.invited-service.rules.at-least-one)
+create constraint trigger same_services after insert on invite
+  deferrable initially deferred for each row execute function refuse_other_services();
+-- @spec(entities.invited-service.rules.at-least-one)
+create constraint trigger same_services after insert on invited_service
+  deferrable initially deferred for each row execute function refuse_other_services();
+-- @spec(entities.invited-service.rules.at-least-one)
+create trigger kept_rows before delete on invited_service for each row execute function refuse_loss();
+-- @spec(entities.invited-service.rules.at-least-one)
+create trigger kept_table before truncate on invited_service for each statement execute function refuse_loss();
+-- @spec(entities.invited-service.rules.at-least-one)
+create trigger kept_columns before update on invited_service for each row execute function refuse_loss();
+
+-- @spec(entities.sign-in-method.identity)
+create trigger kept_rows before delete on sign_in_method for each row execute function refuse_loss();
+-- @spec(entities.sign-in-method.identity)
+create trigger kept_table before truncate on sign_in_method for each statement execute function refuse_loss();
+-- @spec(entities.sign-in-method.identity)
+create trigger kept_columns before update on sign_in_method
+  for each row execute function allow_changes_only_to('verified_address', 'status', 'updated_at');
+-- @spec(entities.sign-in-method.lifecycles.status)
+create trigger kept_ended before update on sign_in_method
+  for each row when (old.status <> 'ACTIVE') execute function refuse_loss();
+
+-- @spec(entities.person-address.rules.stays)
+create trigger kept_rows before delete on person_address for each row execute function refuse_loss();
+-- @spec(entities.person-address.rules.stays)
+create trigger kept_table before truncate on person_address for each statement execute function refuse_loss();
+-- @spec(entities.person-address.rules.stays)
+create trigger kept_columns before update on person_address
+  for each row execute function allow_changes_only_to('status', 'updated_at');
+-- @spec(entities.person-address.lifecycles.status)
+create trigger kept_ended before update on person_address
+  for each row when (old.status <> 'HELD') execute function refuse_loss();
+-- @spec(entities.person-address.rules.let-go-when-removed)
+create trigger only_when_removed before update on person_address
+  for each row when (new.status = 'LET_GO') execute function refuse_letting_go_unless_removed();
+
+-- @spec(entities.address-verification)
+create trigger kept_rows before delete on address_verification for each row execute function refuse_loss_unless_let_go();
+-- @spec(entities.address-verification)
+create trigger kept_table before truncate on address_verification for each statement execute function refuse_loss();
+-- @spec(entities.address-verification)
+create trigger kept_columns before update on address_verification for each row execute function refuse_loss();
+
+-- @spec(entities.account-code)
+create trigger kept_rows before delete on account_code for each row execute function refuse_loss();
+-- @spec(entities.account-code)
+create trigger kept_table before truncate on account_code for each statement execute function refuse_loss();
+-- @spec(entities.account-code)
+create trigger kept_columns before update on account_code
+  for each row execute function allow_changes_only_to('status', 'updated_at');
+-- @spec(entities.account-code.lifecycles.status)
+create trigger kept_ended before update on account_code
+  for each row when (old.status <> 'WAITING') execute function refuse_loss();
 
 create function set_updated_at() returns trigger language plpgsql as $$
 begin
@@ -257,38 +425,6 @@ begin
 end
 $$;
 
-create trigger kept_rows before delete on person for each row execute function refuse_loss();
-create trigger kept_table before truncate on person for each statement execute function refuse_loss();
-create trigger kept_columns before update on person
-  for each row execute function allow_changes_only_to('name', 'default_tenancy_group_id', 'updated_at');
-create trigger kept_rows before delete on invite for each row execute function refuse_loss();
-create trigger kept_table before truncate on invite for each statement execute function refuse_loss();
-create trigger kept_columns before update on invite
-  for each row execute function allow_changes_only_to('used_by_person_id', 'used_at', 'status', 'updated_at');
-create trigger kept_rows before delete on invite_service for each row execute function refuse_loss();
-create trigger kept_table before truncate on invite_service for each statement execute function refuse_loss();
-create trigger kept_columns before update on invite_service
-  for each row execute function refuse_loss();
-create trigger kept_rows before delete on sign_in_method for each row execute function refuse_loss();
-create trigger kept_table before truncate on sign_in_method for each statement execute function refuse_loss();
-create trigger kept_columns before update on sign_in_method
-  for each row execute function allow_changes_only_to('verified_address', 'status', 'updated_at');
-create trigger kept_rows before delete on person_address for each row execute function refuse_loss_unless_released();
-create trigger kept_table before truncate on person_address for each statement execute function refuse_loss();
-create trigger kept_columns before update on person_address
-  for each row execute function refuse_loss();
-create trigger kept_rows before delete on account_code for each row execute function refuse_loss();
-create trigger kept_table before truncate on account_code for each statement execute function refuse_loss();
-create trigger kept_columns before update on account_code
-  for each row execute function allow_changes_only_to('status', 'updated_at');
--- An invite or an account code that has ended stays as it ended, and so does a released way to sign in.
-create trigger kept_ended before update on invite
-  for each row when (old.status <> 'WAITING') execute function refuse_loss();
-create trigger kept_ended before update on account_code
-  for each row when (old.status <> 'WAITING') execute function refuse_loss();
-create trigger kept_ended before update on sign_in_method
-  for each row when (old.status = 'RELEASED') execute function refuse_loss();
-
 create trigger updated_at before update on tenancy_group
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on service
@@ -297,7 +433,13 @@ create trigger updated_at before update on person
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on invite
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
+create trigger updated_at before update on invited_service
+  for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on sign_in_method
+  for each row when (old.* is distinct from new.*) execute function set_updated_at();
+create trigger updated_at before update on person_address
+  for each row when (old.* is distinct from new.*) execute function set_updated_at();
+create trigger updated_at before update on address_verification
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on account_code
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
@@ -324,11 +466,11 @@ create policy tenant_wall on invite as restrictive
   using (tenant_id = current_setting('app.tenant_id')::uuid);
 create policy every_row_inside on invite using (true);
 
-alter table invite_service enable row level security;
-alter table invite_service force row level security;
-create policy tenant_wall on invite_service as restrictive
+alter table invited_service enable row level security;
+alter table invited_service force row level security;
+create policy tenant_wall on invited_service as restrictive
   using (tenant_id = current_setting('app.tenant_id')::uuid);
-create policy every_row_inside on invite_service using (true);
+create policy every_row_inside on invited_service using (true);
 
 alter table person enable row level security;
 alter table person force row level security;
@@ -347,6 +489,12 @@ alter table person_address force row level security;
 create policy tenant_wall on person_address as restrictive
   using (tenant_id = current_setting('app.tenant_id')::uuid);
 create policy every_row_inside on person_address using (true);
+
+alter table address_verification enable row level security;
+alter table address_verification force row level security;
+create policy tenant_wall on address_verification as restrictive
+  using (tenant_id = current_setting('app.tenant_id')::uuid);
+create policy every_row_inside on address_verification using (true);
 
 alter table account_code enable row level security;
 alter table account_code force row level security;
