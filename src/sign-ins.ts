@@ -359,7 +359,7 @@ export const recordVerifiedAddress: Handler<Pick<SignInArgs, 'issuer' | 'subject
   await tx`
     insert into address_verification (tenant_id, id, issuer, subject, address)
     values (${caller.tenantId}, ${newId()}, ${issuer}, ${subject}, ${address})
-    on conflict (tenant_id, issuer, subject, address) do nothing`;
+    on conflict (tenant_id, text_hash(issuer), text_hash(subject), address) do nothing`;
   const [addressVerification] = await tx`
     select id, issuer, subject, address, created_at as "verifiedAt" from address_verification
     where issuer = ${issuer} and subject = ${subject} and address = ${address}`;

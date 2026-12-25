@@ -19,6 +19,13 @@ drop table service_access, membership, account_code, person_address, sign_in_met
 -- @spec(entities.person-address)
 drop function refuse_loss_unless_released();
 
+-- An index entry holds at most 2704 bytes. An issuer and a subject can be 1500
+-- each, so the unique indexes below have the SHA-256 of each, one by one, and
+-- two pairs never look the same. An audience, an address or a label fits as it is.
+-- Immutable, though convert_to isn't marked so: UTF8 here never means anything else.
+create function text_hash(value text) returns bytea language sql immutable strict parallel safe
+  return sha256(convert_to(value, 'UTF8'));
+
 -- @spec(entities.tenancy-group)
 create table tenancy_group (
   tenant_id uuid not null,
@@ -105,8 +112,9 @@ create table invited_service (
   invite_id uuid not null,
   service_id uuid not null,
   -- @spec(entities.invited-service.properties.role)
-  role text not null check (role in ('ADMIN', 'MEMBER')),
+  role text not null default 'MEMBER' check (role in ('ADMIN', 'MEMBER')),
   created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
   unique (tenant_id, position),
   -- @spec(entities.invited-service.identity)
@@ -159,12 +167,12 @@ create table sign_in_method (
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
   unique (tenant_id, position),
-  -- An ended one counts too, so a sign-in is one person's for good.
-  -- @spec(entities.sign-in-method.identity)
-  -- @spec(entities.person.identity)
-  constraint sign_in_method_same_sign_in unique (tenant_id, issuer, subject),
   foreign key (tenant_id, person_id) references person (tenant_id, id)
 );
+-- An ended one counts too, so a sign-in is one person's for good.
+-- @spec(entities.sign-in-method.identity)
+-- @spec(entities.person.identity)
+create unique index sign_in_method_same_sign_in on sign_in_method (tenant_id, text_hash(issuer), text_hash(subject));
 create index sign_in_method_person on sign_in_method (tenant_id, person_id);
 
 -- @spec(entities.person-address)
@@ -195,10 +203,11 @@ create table address_verification (
   subject text not null check (char_length(subject) between 1 and 500),
   address text not null check (char_length(address) between 3 and 254),
   created_at timestamptz not null default now(),
-  primary key (tenant_id, id),
-  -- @spec(entities.address-verification.identity)
-  constraint address_verification_same unique (tenant_id, issuer, subject, address)
+  updated_at timestamptz not null default now(),
+  primary key (tenant_id, id)
 );
+-- @spec(entities.address-verification.identity)
+create unique index address_verification_same on address_verification (tenant_id, text_hash(issuer), text_hash(subject), address);
 
 -- @spec(entities.account-code)
 create table account_code (
@@ -257,7 +266,7 @@ create table service_access (
   person_id uuid not null,
   service_id uuid not null,
   -- @spec(entities.service-access.properties.role)
-  role text not null check (role in ('ADMIN', 'MEMBER')),
+  role text not null default 'MEMBER' check (role in ('ADMIN', 'MEMBER')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
@@ -410,9 +419,13 @@ create trigger updated_at before update on person
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on invite
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
+create trigger updated_at before update on invited_service
+  for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on sign_in_method
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on person_address
+  for each row when (old.* is distinct from new.*) execute function set_updated_at();
+create trigger updated_at before update on address_verification
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on account_code
   for each row when (old.* is distinct from new.*) execute function set_updated_at();

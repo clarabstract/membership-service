@@ -84,7 +84,10 @@ export async function findAccesses(
     order by position limit ${limit}`;
 }
 
-/** @spec(entities.invite.lifecycles.status.transitions.lapse) */
+/**
+ * @spec(entities.invite.lifecycles.status.transitions.lapse)
+ * @spec(entities.invite.definitions.services-opened)
+ */
 export async function findInvites(tx: Tx, { id = null, status = null, after = '0', limit = 1 }: Filter<{ status: string }>) {
   return tx<Row[]>`
     select * from (

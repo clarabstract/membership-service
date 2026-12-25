@@ -145,6 +145,36 @@ describe('a code used or made at the same moment', () => {
     assert.equal(new Set(answers.map((answer) => worked(answer).signIn.userId)).size, 1);
   });
 
+  it('makes one person when one sign-in uses two good codes, and the other code still waits', async () => {
+    for (let round = 0; round < 5; round++) {
+      const codes = [await makeCode(), await makeCode()];
+      const given = { subject: newSubject(), address: newAddress() };
+      const answers = await Promise.all(codes.map(({ code }) => useCode(given, code)));
+      assert.equal(new Set(answers.map((answer) => worked(answer).signIn.userId)).size, 1);
+      const statuses = await Promise.all(codes.map(({ invite }) => inviteStatus(invite.id)));
+      assert.deepEqual(statuses.sort(), ['USED', 'WAITING']);
+    }
+  });
+
+  // @spec(entities.account-code.lifecycles.status.transitions.withdraw)
+  it('adds a way to sign in or not, when it is an account code withdrawn or replaced meanwhile', async () => {
+    for (const operation of ['withdrawAccountCode', 'createAccountCode']) {
+      for (const useFirst of [true, false]) {
+        const { id } = await newPerson();
+        const { code, accountCode } = await owner('createAccountCode', { person: id });
+        const end = () => membership.call('owner', operation, operation === 'createAccountCode' ? { person: id } : { id: accountCode.id });
+        const addWay = () => useCode({ subject: newSubject(), address: newAddress() }, code);
+        const hold = (tx: TransactionSql) =>
+          operation === 'createAccountCode' ? lockPerson(tx, uuid(id)) : tx`select id from account_code where id = ${uuid(accountCode.id)} for update`;
+        const answers = await inTurn(hold, ...(useFirst ? [addWay, end] : [end, addWay]));
+        const second = useFirst ? (operation === 'createAccountCode' ? undefined : 'AccountCodeNotWaiting') : 'CodeRefused';
+        assert.deepEqual(answers.map(refusal), [undefined, second]);
+        assert.equal((await owner('accountCode', { id: accountCode.id })).status, useFirst ? 'USED' : 'WITHDRAWN');
+        assert.equal((await owner('signInMethods', { person: id })).items.length, useFirst ? 2 : 1);
+      }
+    }
+  });
+
   // @spec(entities.account-code.lifecycles.status.transitions.use)
   it('adds one way to sign in when it is an account code', async () => {
     const { id } = await newPerson();
@@ -191,6 +221,17 @@ describe('an address at the same moment', () => {
     worked(await awaitAddress(address));
     const answers = await atOnce(6, () => resolve({ subject: newSubject(), address }));
     assert.deepEqual([count(answers, undefined), count(answers, 'InviteNeeded')], [1, 5]);
+  });
+
+  it('that an invite waits for makes one person of one sign-in that comes several times', async () => {
+    const address = newAddress();
+    const { invite } = worked(await awaitAddress(address));
+    const subject = newSubject();
+    const answers = await atOnce(6, () => resolve({ subject, address }));
+    const [id, ...others] = new Set(answers.map((answer) => worked(answer).signIn.userId));
+    assert.deepEqual(others, []);
+    assert.equal((await owner('invite', { id: invite.id })).usedBy, id);
+    assert.equal((await owner('signInMethods', { person: id })).items.length, 1);
   });
 
   // @spec(entities.invite.identity)
@@ -499,6 +540,54 @@ describe('the database itself', () => {
     await refuses([`insert into person_address (tenant_id, id, person_id, address) values (gen_random_uuid(), gen_random_uuid(), '${uuid(id)}', 'a@example.org')`],
       /row-level security/);
   });
+});
+
+// Letters picked at random, so that Postgres can't make an index entry fit by compressing it.
+describe('the longest values the contract takes, all in letters', () => {
+  for (const [bytes, first, last] of [[3, 0x4e00, 0x9fa5], [4, 0x20000, 0x2a6d6]] as const) {
+    const letter = () => String.fromCodePoint(first + Math.floor(Math.random() * (last - first)));
+    /** As many as fit in `length`, counted as JavaScript counts, filled up with an `x`. */
+    const letters = (length: number) => Array.from({ length: Math.floor(length / letter().length) }, letter).join('').padEnd(length, 'x');
+
+    it(`of ${bytes} bytes each, work in every operation that saves or looks for one`, async () => {
+      const [audience, issuer, name] = [letters(500), letters(500), letters(64)];
+      const { id: service } = await action('makeServiceKnown', { audience, name }).then((answer) => answer.service);
+      assert.equal((await action('makeServiceKnown', { audience, name })).service.id, service);
+      const services = [{ service }];
+
+      const subject = `${letters(250)}|${letters(249)}`;
+      const address = `${letters(200)}@${letters(53)}`;
+      assert.deepEqual([audience, issuer, subject, address, name].map((value) => value.length), [500, 500, 500, 254, 64]);
+      const given = { audience, issuer, subject, address, providerVouches: false };
+      const { addressVerification } = await action('recordVerifiedAddress', { issuer, subject, address });
+      assert.deepEqual((await action('recordVerifiedAddress', { issuer, subject, address })).addressVerification, addressVerification);
+      const { code } = await owner('createInviteCode', { intendedFor: name, services });
+      const next = await owner('createInviteCode', { intendedFor: name, services });
+      assert.equal(refusal(await membership.call('action', 'useSignInCode', { ...given, code })), 'CodeRefused');
+      const { signIn: gotIn } = await action('useSignInCode', { ...given, code: next.code });
+      assert.equal((await action('resolveSignIn', given)).signIn.userId, gotIn.userId);
+      const [method] = (await owner('signInMethods', { person: gotIn.userId })).items;
+      assert.deepEqual([method.issuer, method.subject, method.verifiedAddress], [issuer, subject, address]);
+
+      // Another sign-in, though all but its last letter is the same. So is one with the pair cut in another place.
+      const almost = `${subject.slice(0, -1)}y`;
+      for (const other of [{ issuer, subject: almost }, { issuer: issuer.slice(0, -2), subject: `${issuer.slice(-2)}${subject.slice(0, -3)}` }]) {
+        assert.equal(refusal(await membership.call('action', 'resolveSignIn', { ...given, ...other })), 'VerifiedAddressNeeded');
+      }
+
+      const awaited = `${letters(200)}@${letters(53)}`;
+      const waiting = { address: awaited, services };
+      worked(await membership.call('owner', 'addPersonByAddress', waiting));
+      assert.equal(refusal(await membership.call('owner', 'addPersonByAddress', waiting)), 'AddressAlreadyWaiting');
+      const google = { audience, issuer, subject: `google-oauth2|${letters(486)}`, address: awaited, providerVouches: true };
+      assert.equal(google.subject.length, 500);
+      const { userId } = (await action('resolveSignIn', google)).signIn;
+      await owner('removePerson', { id: userId });
+      const [held] = await addressesOf(userId);
+      await action('recordVerifiedAddress', { issuer, subject: google.subject, address: awaited });
+      assert.equal((await owner('releaseAddress', { id: held.id })).personAddress.address, awaited);
+    });
+  }
 });
 
 // @spec(entities.person.properties.invited-by-person)
