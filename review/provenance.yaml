@@ -378,7 +378,7 @@ schema.Mutation.resolveSignIn:
 schema.Mutation.useSignInCode:
   origin: own
   added: >-
-    addressUnverified in the answer, meaning what it does in resolveSignIn, as security changed it on 2026-12-25
+    addressUnverified in the answer, meaning what it does in resolveSignIn, as security changed it on 2026-12-25; a typed code may hold any white space and any dash, which the owner agreed to on 2026-12-25 ("yes thats fine")
   specialist-review:
     specialist: security
     outcome: decided
@@ -406,3 +406,8 @@ finding:deploy-steps-leave-action-read-only:
     - schema.Mutation.resolveSignIn
   date: 2026-12-25
   of: Xk4Y1vyG5ZOqfrLM
+finding:code-read-with-other-dashes:
+  origin: told
+  quote: yes thats fine
+  date: 2026-12-25
+  of: _z0ISG0OkjsxvnvX
