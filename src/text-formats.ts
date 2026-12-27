@@ -15,7 +15,6 @@ const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 /**
  * A name as it is saved.
  *
- * @spec(entities.tenancy-group.properties.name)
  * @spec(entities.service.properties.name)
  * @spec(entities.person.properties.name)
  * @spec(entities.invite.properties.intended-for)
@@ -27,6 +26,50 @@ export function savedName(given: string, argument = 'name'): string {
   if (!VISIBLE.test(name)) throw refuse('holds no letter, number, punctuation mark or symbol');
   if (name.length > LONGEST_NAME) throw refuse(`is over ${LONGEST_NAME} characters`);
   return name;
+}
+
+const LONGEST_GROUP_NAME = 40;
+/** Letters, marks, decimal digits and four others, none of them invisible. */
+const GROUP_NAME = /^[[\p{L}\p{Mn}\p{Mc}\p{Nd} \-'.]--\p{Default_Ignorable_Code_Point}]+$/v;
+const MARK_ALONE = /(?<![\p{L}\p{Mn}\p{Mc}])[\p{Mn}\p{Mc}]/u;
+
+/**
+ * A tenancy group's name as it is saved, or undefined when it can't be one.
+ *
+ * @spec(entities.tenancy-group.properties.name)
+ */
+export function groupName(given: string): string | undefined {
+  const name = given.normalize('NFC').replaceAll('\u2019', "'");
+  const isOne =
+    GROUP_NAME.test(name) && !MARK_ALONE.test(name) && !name.startsWith(' ') && !name.endsWith(' ') && [...name].length <= LONGEST_GROUP_NAME;
+  return isOne ? name : undefined;
+}
+
+/** The name a tenancy group has when its person's can't be one: its tenant ID as tokens have it, 26 digits of Crockford's base32. */
+export function nameFromTenantId(uuid: string): string {
+  let bits = BigInt(`0x${uuid.replaceAll('-', '')}`);
+  let digits = '';
+  for (let i = 0; i < 26; i++) {
+    digits = '0123456789abcdefghjkmnpqrstvwxyz'[Number(bits & 31n)] + digits;
+    bits >>= 5n;
+  }
+  return `Group ${digits}`;
+}
+
+const MOST_ROLES = 64;
+
+/**
+ * The roles a service declares, without CHAT.
+ *
+ * @spec(entities.service-role.properties.name)
+ */
+export function checkedRoles(given: string[]): string[] {
+  if (given.length > MOST_ROLES) throw new BadInputError(`\`roles\` names more than ${MOST_ROLES}.`);
+  if (new Set(given).size < given.length) throw new BadInputError('`roles` names one twice.');
+  if (!given.every((name) => /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name))) {
+    throw new BadInputError('Each of `roles` has to be 1 to 64 ASCII letters, digits or "_", the first a letter.');
+  }
+  return given.filter((name) => name !== 'CHAT');
 }
 
 /**
@@ -64,6 +107,15 @@ function checkedId(value: string, argument: string): string {
 export function checkedAudience(value: string): string {
   if (/[\s\p{White_Space}]/u.test(value)) throw new BadInputError('`audience` holds white space.');
   return checkedId(value, 'audience');
+}
+
+/**
+ * Whether an audience is this service's own. A handler isn't told the address
+ * the service answers at, so this reads the setting that start.ts starts it with.
+ */
+export function isOwnAudience(audience: string): boolean {
+  const address = process.env['PUBLIC_ADDRESS'];
+  return address !== undefined && URL.canParse(address) && audience === `${new URL(address).origin}/mcp`;
 }
 
 /** @spec(entities.sign-in-method.properties.issuer) */

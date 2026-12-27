@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { TransactionSql } from 'postgres';
 import { newId } from 'service-surfaces-host';
-import { lockAddress, lockPerson } from '../src/locks.ts';
-import { DIRECTORY, startMembership, uuid, type Answer, type RunningMembership } from './support/membership.ts';
+import { lockAccess, lockAddress, lockPerson } from '../src/locks.ts';
+import { DIRECTORY, startMembership, uuid, wire, type Answer, type RunningMembership } from './support/membership.ts';
 import { testServer } from './support/postgres-server.ts';
 
 const ISSUER = 'https://issuer.example.org/';
@@ -17,8 +17,8 @@ let wishlist: string;
 let recipes: string;
 before(async () => {
   membership = await startMembership(testServer());
-  wishlist = (await action('makeServiceKnown', { audience: WISHLIST, name: 'Wishlist' })).service.id;
-  recipes = (await action('makeServiceKnown', { audience: RECIPES, name: 'Recipes' })).service.id;
+  wishlist = (await action('makeServiceKnown', { audience: WISHLIST, name: 'Wishlist', roles: ['EDITOR'] })).service.id;
+  recipes = (await action('makeServiceKnown', { audience: RECIPES, name: 'Recipes', roles: ['COOK'] })).service.id;
 });
 after(() => membership.close());
 
@@ -63,9 +63,16 @@ const addressesOf = async (person: string): Promise<any[]> => (await owner('pers
 async function newPerson() {
   const given = { subject: newSubject(), address: newAddress() };
   const { invite, code } = await makeCode();
-  const id: string = worked(await useCode(given, code)).signIn.userId;
-  return { id, invite, ...given };
+  worked(await useCode(given, code));
+  const id: string = (await owner('invite', { id: invite.id })).usedBy;
+  return { id, group: (await owner('person', { id })).ownTenancyGroup as string, invite, ...given };
 }
+const personWith = async (userId: string): Promise<string> => {
+  const [found] = await membership.asLogin((tx) => tx`select id from person where user_id = ${uuid(userId)}`);
+  return wire(found!['id']);
+};
+const accessOf = async (person: string, service = wishlist) => (await owner('serviceAccesses', { person, service })).items[0];
+const roleOf = async (service: string) => (await owner('serviceRoles', { service })).items[0].id as string;
 async function removed() {
   const person = await newPerson();
   await owner('removePerson', { id: person.id });
@@ -92,36 +99,13 @@ async function inTurn(hold: (tx: TransactionSql) => Promise<unknown>, ...calls: 
 }
 const holdPerson = (id: string) => (tx: TransactionSql) => lockPerson(tx, uuid(id));
 const holdAddress = (address: string) => (tx: TransactionSql) => lockAddress(tx, address);
-const holdGroup = (tx: TransactionSql) => tx`select id from tenancy_group for update`;
-
-// First, because the group can be removed only until an invite is made.
-describe('the tenancy group', () => {
-  // @spec(entities.tenancy-group.identity)
-  it('is one, when several are made at once', async () => {
-    const answers = await atOnce(6, (i) => membership.call('owner', 'createTenancyGroup', { name: `Home ${i}` }));
-    assert.equal(count(answers, undefined), 1);
-    assert.equal(count(answers, 'TenancyGroupExists'), 5);
-    assert.equal((await owner('tenancyGroups', {})).items.length, 1);
-  });
-
-  // @spec(entities.tenancy-group.rules.removed-only-unused)
-  it('is either removed or has an invite, when both are asked for at once', async () => {
-    const [first] = (await owner('tenancyGroups', {})).items;
-    const remove = (id: string) => () => membership.call('owner', 'removeTenancyGroup', { id });
-    const invite = () => awaitAddress(newAddress());
-    const removedFirst = await inTurn(holdGroup, remove(first.id), invite);
-    assert.deepEqual(removedFirst.map(refusal), [undefined, 'TenancyGroupNeeded']);
-    const { id } = (await owner('createTenancyGroup', { name: 'Home' })).tenancyGroup;
-    const invitedFirst = await inTurn(holdGroup, invite, remove(id));
-    assert.deepEqual(invitedFirst.map(refusal), [undefined, 'TenancyGroupUsed']);
-  });
-});
+const holdAccess = (person: string) => (tx: TransactionSql) => lockAccess(tx, uuid(person), uuid(wishlist));
 
 // @spec(entities.service.identity)
 it('one audience made known several times at once is one service', async () => {
   const audience = 'https://twice.example.org/mcp';
-  const answers = await atOnce(6, () => membership.call('action', 'makeServiceKnown', { audience, name: 'Twice' }));
-  assert.equal(new Set(answers.map((answer) => worked(answer).service.id)).size, 1);
+  const answers = await atOnce(6, () => membership.call('action', 'makeServiceKnown', { audience, name: 'Twice', roles: ['A', 'B'] }));
+  assert.deepEqual([count(answers, undefined), count(answers, 'ServiceAlreadyKnown')], [1, 5]);
   assert.equal((await owner('services', {})).items.filter((service: any) => service.audience === audience).length, 1);
 });
 
@@ -228,10 +212,11 @@ describe('an address at the same moment', () => {
     const { invite } = worked(await awaitAddress(address));
     const subject = newSubject();
     const answers = await atOnce(6, () => resolve({ subject, address }));
-    const [id, ...others] = new Set(answers.map((answer) => worked(answer).signIn.userId));
+    const [id, ...others] = new Set(answers.map((answer) => worked(answer).signIn.userId as string));
     assert.deepEqual(others, []);
-    assert.equal((await owner('invite', { id: invite.id })).usedBy, id);
-    assert.equal((await owner('signInMethods', { person: id })).items.length, 1);
+    const { usedBy } = await owner('invite', { id: invite.id });
+    assert.equal(usedBy, await personWith(id!));
+    assert.equal((await owner('signInMethods', { person: usedBy })).items.length, 1);
   });
 
   // @spec(entities.invite.identity)
@@ -253,9 +238,19 @@ describe('an address at the same moment', () => {
       if (inviteFirst) {
         const [invited, gotIn] = answers.map(worked);
         assert.equal(await inviteStatus(invited.invite.id), 'WITHDRAWN');
-        assert.deepEqual((await addressesOf(gotIn.signIn.userId)).map((held) => [held.address, held.status]), [[address, 'HELD']]);
+        assert.deepEqual((await addressesOf(await personWith(gotIn.signIn.userId))).map((held) => [held.address, held.status]), [[address, 'HELD']]);
       } else assert.deepEqual(answers.map(refusal), [undefined, 'AddressTaken']);
     }
+  });
+
+  it('that an invite waits for ends that waiting with a code, while a person whose tenancy group both invites name is removed', async () => {
+    const [{ id, group }, address] = [await newPerson(), newAddress()];
+    const { invite } = worked(await awaitAddress(address, { tenancyGroup: group }));
+    const { code } = await owner('createInviteCode', { intendedFor: 'Guest', services: [{ service: wishlist }], tenancyGroup: group });
+    const holdInvite = (tx: TransactionSql) => tx`select id from invite where id = ${uuid(invite.id)} for update`;
+    const answers = await inTurn(
+      holdInvite, () => membership.call('owner', 'removePerson', { id }), () => useCode({ subject: newSubject('oauth2|discord'), address }, code));
+    assert.deepEqual(answers.map(refusal), [undefined, 'CodeRefused']);
   });
 
   // @spec(entities.person-address.identity)
@@ -305,25 +300,101 @@ describe('an address at the same moment', () => {
   it('is verified once for a sign-in that records it several times', async () => {
     const args = { issuer: ISSUER, subject: newSubject('auth0'), address: newAddress() };
     const answers = await atOnce(6, () => membership.call('action', 'recordVerifiedAddress', args));
-    assert.equal(new Set(answers.map((answer) => JSON.stringify(worked(answer)))).size, 1);
+    assert.deepEqual([count(answers, undefined), count(answers, 'AddressAlreadyVerified')], [1, 5]);
   });
 });
 
-// @spec(entities.person.rules.own-id)
-describe('an ID chosen for a person', () => {
-  it('is promised by one of several invites made at once', async () => {
-    const personId = '01jdq8m2k4t9v6x3c5b7n0p301';
-    const answers = await atOnce(6, () => awaitAddress(newAddress(), { personId }));
-    assert.deepEqual([count(answers, undefined), count(answers, 'PersonIdTaken')], [1, 5]);
+describe('an ID chosen at the same moment', () => {
+  // @spec(entities.tenancy-group.rules.chosen-id)
+  // @spec(entities.person.rules.own-id)
+  it('goes to one of several tenancy groups, and to one of several people', async () => {
+    const people = [await newPerson(), await newPerson(), await newPerson()];
+    const chosen = wire(newId());
+    const tenants = await Promise.all(people.map(({ group }) =>
+      membership.call('owner', 'changeTenantId', { id: group, tenantId: chosen, expectedVersion: 1 })));
+    assert.deepEqual([count(tenants, undefined), count(tenants, 'TenantIdTaken')], [1, 2]);
+    const users = await Promise.all(people.map(({ id }) => membership.call('owner', 'changeUserId', { id, userId: chosen, expectedVersion: 1 })));
+    assert.deepEqual([count(users, undefined), count(users, 'UserIdTaken')], [1, 2]);
+  });
+});
+
+describe('what a person is in a service, at the same moment', () => {
+  // @spec(entities.membership.rules.at-most-sixteen)
+  it('is in at most 16 tenancy groups, when put in several more at once', async () => {
+    const { id } = await newPerson();
+    const groups = [];
+    for (let i = 0; i < 17; i++) groups.push((await newPerson()).group);
+    const answers = await Promise.all(groups.map((tenancyGroup) =>
+      membership.call('owner', 'putInTenancyGroup', { person: id, tenancyGroup, service: wishlist })));
+    assert.deepEqual([count(answers, undefined), count(answers, 'TooManyTenancyGroups')], [15, 2]);
   });
 
-  it('is not promised again while the invite that promised it makes the person', async () => {
-    const [personId, address] = ['01jdq8m2k4t9v6x3c5b7n0p302', newAddress()];
-    worked(await awaitAddress(address, { personId }));
-    const [gotIn, promised] = await inTurn(
-      holdGroup, () => resolve({ subject: newSubject(), address }), () => awaitAddress(newAddress(), { personId }));
-    assert.equal(worked(gotIn!).signIn.userId, personId);
-    assert.equal(refusal(promised!), 'PersonIdTaken');
+  it('is put in a tenancy group once, when that is asked several times at once', async () => {
+    const [{ id }, { group }] = [await newPerson(), await newPerson()];
+    const answers = await atOnce(6, () => membership.call('owner', 'putInTenancyGroup', { person: id, tenancyGroup: group, service: wishlist }));
+    assert.equal(new Set(answers.map((answer) => worked(answer).membership.id)).size, 1);
+  });
+
+  // @spec(entities.service-access.rules.works-where-they-are)
+  it('is never working in a tenancy group they are being taken out of', async () => {
+    for (const removeFirst of [true, false]) {
+      const [{ id, group: own }, { group }] = [await newPerson(), await newPerson()];
+      const { membership: joined } = await owner('putInTenancyGroup', { person: id, tenancyGroup: group, service: wishlist, worksThere: false });
+      const access = await accessOf(id);
+      const leave = () => membership.call('owner', 'removeFromTenancyGroup', { id: joined.id });
+      const choose = () => membership.call('owner', 'changeDefaultTenancyGroup', { id: access.id, tenancyGroup: group, expectedVersion: access.version });
+      const answers = await inTurn(holdAccess(id), ...(removeFirst ? [leave, choose] : [choose, leave]));
+      assert.deepEqual(answers.map(refusal), [undefined, removeFirst ? 'NotInTenancyGroup' : undefined]);
+      assert.equal((await accessOf(id)).defaultTenancyGroup, own);
+    }
+  });
+
+  // @spec(entities.given-role.rules.members-only)
+  it('is given no role once they are an admin, nor one that the service stops declaring', async () => {
+    const { id } = await newPerson();
+    const access = await accessOf(id);
+    const role = await roleOf(wishlist);
+    const give = () => membership.call('owner', 'giveRole', { serviceAccess: access.id, role });
+    const promote = () => membership.call('owner', 'changeServiceRole', { id: access.id, role: 'ADMIN', expectedVersion: access.version });
+    assert.deepEqual((await inTurn(holdAccess(id), promote, give)).map(refusal), [undefined, 'AlreadyAdmin']);
+
+    const other = await accessOf((await newPerson()).id);
+    const holdService = (tx: TransactionSql) => tx`select id from service where id = ${uuid(wishlist)} for update`;
+    const drop = () => membership.call('action', 'makeServiceKnown', { audience: WISHLIST, name: 'Wishlist', roles: [] });
+    const answers = await inTurn(holdService, drop, () => membership.call('owner', 'giveRole', { serviceAccess: other.id, role }));
+    assert.deepEqual(answers.map(refusal), [undefined, 'RoleNotDeclared']);
+    await action('makeServiceKnown', { audience: WISHLIST, name: 'Wishlist', roles: ['EDITOR'] });
+  });
+
+  it('and all that changes it, many times over, ends in no deadlock and no unexpected error', async () => {
+    const people = await Promise.all(Array.from({ length: 3 }, () => newPerson()));
+    const role = await roleOf(wishlist);
+    for (let round = 0; round < 8; round++) {
+      const before = await Promise.all(people.map(({ id }) => accessOf(id)));
+      const joined = (await Promise.all(people.map(({ id }) => owner('memberships', { person: id })))).map(({ items }) => items[0]);
+      const edits: Promise<string | undefined>[] = [];
+      const answers = await Promise.all(people.flatMap(({ id, group, subject, address }, i) => {
+        const other = people[(i + 1) % people.length]!;
+        const [access, place] = [before[i], joined[i]];
+        edits.push(membership.editRefusal('changeTenantId', { id: group, tenantId: wire(newId()), expectedVersion: 1 + round }));
+        if (access !== undefined) {
+          edits.push(membership.editRefusal('changeDefaultTenancyGroup', { id: access.id, tenancyGroup: other.group, expectedVersion: access.version }));
+        }
+        return [
+          membership.call('owner', 'putInTenancyGroup', { person: id, tenancyGroup: other.group, service: wishlist }),
+          resolve({ subject, address }),
+          membership.call('action', 'makeServiceKnown', { audience: WISHLIST, name: 'Wishlist', roles: round % 2 ? ['EDITOR'] : ['EDITOR', `R${i}`] }),
+          membership.call('owner', 'createInviteCode', { intendedFor: `Round ${i}`, services: [{ service: wishlist, otherRoles: [role] }], tenancyGroup: group }),
+          ...(place === undefined ? [] : [membership.call('owner', 'removeFromTenancyGroup', { id: place.id })]),
+          ...(access === undefined ? [] : [membership.call('owner', 'giveRole', { serviceAccess: access.id, role })]),
+          ...(round % 3 === 2 && i === 0 ? [membership.call('owner', 'removePerson', { id })] : []),
+          membership.call('owner', 'allowService', { person: id, service: wishlist }),
+        ];
+      }));
+      answers.forEach(refusal);
+      // An edit may find that another call came first.
+      for (const refused of await Promise.all(edits)) assert.ok([undefined, 'CONFLICT', 'NotFound', 'NotInTenancyGroup'].includes(refused), refused);
+    }
   });
 });
 
@@ -373,9 +444,9 @@ describe('a person at the same moment', () => {
       assert.deepEqual(answers.map(refusal), [undefined, removeFirst ? 'CodeRefused' : undefined]);
       assert.equal(refusal(await resolve(given)), 'InviteNeeded');
       const counts = await membership.asLogin((tx) => tx`
-        select (select count(*)::int from membership where person_id = ${uuid(id)}) as groups,
+        select (select count(*)::int from person where id = ${uuid(id)} and status = 'LET_IN') as let_in,
           (select count(*)::int from service_access where person_id = ${uuid(id)}) as services`);
-      assert.deepEqual({ ...counts[0] }, { groups: 0, services: 0 });
+      assert.deepEqual({ ...counts[0] }, { let_in: 0, services: 0 });
     }
   });
 
@@ -424,8 +495,10 @@ describe('the database itself', () => {
 
   it('lets no statement of the service’s own login change or lose what is kept', async () => {
     const { id, invite } = await newPerson();
-    const other = await newPerson();
+    const [other, third] = [await newPerson(), await newPerson()];
     await owner('createAccountCode', { person: id });
+    await owner('putInTenancyGroup', { person: id, tenancyGroup: third.group, service: wishlist });
+    await owner('giveRole', { serviceAccess: (await accessOf(id)).id, role: await roleOf(wishlist) });
     const verified = { issuer: ISSUER, subject: newSubject('auth0'), address: newAddress() };
     await action('recordVerifiedAddress', verified);
     const [person, used, others] = [uuid(id), uuid(invite.id), uuid(other.id)];
@@ -454,7 +527,16 @@ describe('the database itself', () => {
       `delete from account_code where person_id = '${person}'`,
       `update service set audience = 'other' where id = '${uuid(wishlist)}'`,
       `delete from service where id = '${uuid(recipes)}'`,
-      'update tenancy_group set id = gen_random_uuid()',
+      `update person set version = 7 where id = '${person}'`,
+      `update tenancy_group set id = gen_random_uuid() where person_id = '${person}'`,
+      `update tenancy_group set person_id = '${others}' where person_id = '${person}'`,
+      `delete from tenancy_group where person_id = '${person}'`,
+      `update service_role set name = 'OTHER' where service_id = '${uuid(wishlist)}'`,
+      `delete from service_role where service_id = '${uuid(wishlist)}'`,
+      `update service_access set person_id = '${others}' where person_id = '${person}'`,
+      `update service_access set service_id = '${uuid(recipes)}' where person_id = '${person}'`,
+      `update membership set tenancy_group_id = '${uuid(other.group)}' where person_id = '${person}'`,
+      `update given_role set role_id = '${uuid(await roleOf(recipes))}' where person_id = '${person}'`,
     ], /kept as it is|may change/);
     await refuses([
       'truncate person cascade', 'alter table person disable trigger all', 'drop table account_code', 'set session_replication_role = replica',
@@ -485,10 +567,15 @@ describe('the database itself', () => {
     const copy = (table: string, id: string, columns: string, hash = '') => `
       insert into ${table} (tenant_id, id, ${columns}${hash && ', code_hash'}) select tenant_id, gen_random_uuid(), ${columns}${hash} from ${table} where ${id}`;
     await refuses([
-      copy('tenancy_group', 'true', 'name'),
+      copy('tenancy_group', `person_id = '${uuid(person.id)}'`, 'name, person_id, service_tenant_id'),
+      `update tenancy_group set service_tenant_id = (select service_tenant_id from tenancy_group where person_id = '${uuid(person.id)}')
+        where person_id = '${uuid(ended.id)}'`,
+      `update person set user_id = (select user_id from person where id = '${uuid(person.id)}') where id = '${uuid(ended.id)}'`,
+      copy('service_role', `service_id = '${uuid(wishlist)}'`, 'service_id, name'),
+      copy('service_access', `person_id = '${uuid(person.id)}'`, 'person_id, service_id'),
       copy('service', `id = '${uuid(wishlist)}'`, 'name, audience'),
-      copy('invite', `id = '${uuid(waiting.id)}'`, 'way_in, intended_for, services_hash, tenancy_group_id'),
-      copy('invite', `id = '${uuid(code.id)}'`, 'way_in, intended_for, services_hash, tenancy_group_id', ', sha256(code_hash)'),
+      copy('invite', `id = '${uuid(waiting.id)}'`, 'way_in, intended_for, services_hash, lapses_at'),
+      copy('invite', `id = '${uuid(code.id)}'`, 'way_in, intended_for, services_hash, lapses_at', ', sha256(code_hash)'),
       copy('account_code', `person_id = '${uuid(person.id)}'`, 'person_id', ', sha256(code_hash)'),
       `insert into person_address (tenant_id, id, person_id, address) values (${TENANT}, gen_random_uuid(), '${uuid(ended.id)}', '${person.address}')`,
       `insert into sign_in_method (tenant_id, id, person_id, issuer, subject, verified_address)
@@ -500,25 +587,46 @@ describe('the database itself', () => {
   it('takes an invite only with services, all of them at once', async () => {
     const { invite } = await makeCode();
     await refuses([
-      `insert into invite (tenant_id, id, way_in, intended_for, services_hash, tenancy_group_id)
-        select tenant_id, gen_random_uuid(), 'ADDRESS', 'nothing@example.org', sha256(''), id from tenancy_group`,
+      `insert into invite (tenant_id, id, way_in, intended_for, services_hash, lapses_at)
+        values (${TENANT}, gen_random_uuid(), 'ADDRESS', 'nothing@example.org', sha256(''), now())`,
       `insert into invited_service (tenant_id, id, invite_id, service_id, role)
         values (${TENANT}, gen_random_uuid(), '${uuid(invite.id)}', '${uuid(recipes)}', 'ADMIN')`,
     ], /opens at least one service/);
   });
 
-  // @spec(entities.person.rules.in-the-group)
-  it('has nobody use a service outside the group, or be in it without it being their default', async () => {
-    const { id } = await newPerson();
+  // @spec(entities.membership.rules.only-where-allowed)
+  // @spec(entities.service-access.rules.works-where-they-are)
+  // @spec(entities.given-role.rules.ends-with-access)
+  // @spec(entities.tenancy-group.rules.made-with-its-person)
+  it('has nobody where they can’t be', async () => {
+    const { id, group, invite } = await newPerson();
     const gone = await removed();
+    const other = await newPerson();
+    const [person, theirs] = [uuid(id), uuid(other.group)];
+    const join = (who: string, tenancyGroup: string, service: string) => `
+      insert into membership (tenant_id, id, person_id, tenancy_group_id, service_id)
+      values (${TENANT}, gen_random_uuid(), '${who}', '${tenancyGroup}', '${uuid(service)}')`;
+    const give = (service: string, role: string) => `
+      insert into given_role (tenant_id, id, person_id, service_id, role_id)
+      values (${TENANT}, gen_random_uuid(), '${person}', '${uuid(service)}', '${uuid(role)}')`;
+    const [mine, others] = [await roleOf(wishlist), await roleOf(recipes)];
     await refuses([
-      `insert into service_access (tenant_id, id, person_id, service_id, role)
-        values (${TENANT}, gen_random_uuid(), '${uuid(gone.id)}', '${uuid(wishlist)}', 'MEMBER')`,
-      `delete from membership where person_id = '${uuid(id)}'`,
-      `update person set default_tenancy_group_id = null where id = '${uuid(id)}'`,
-      `update person set default_tenancy_group_id = (select id from tenancy_group) where id = '${uuid(gone.id)}'`,
-      'delete from tenancy_group',
-    ], /violates (foreign key|RESTRICT)/);
+      `insert into service_access (tenant_id, id, person_id, service_id) values (${TENANT}, gen_random_uuid(), '${uuid(gone.id)}', '${uuid(wishlist)}')`,
+      `update person set status = 'REMOVED' where id = '${person}'`,
+      join(person, theirs, recipes),
+      join(uuid(gone.id), theirs, wishlist),
+      `update service_access set works_in_group_id = '${theirs}' where person_id = '${person}'`,
+      give(recipes, others),
+      give(wishlist, others),
+      `insert into person (tenant_id, id, user_id, name, invite_id)
+        values (${TENANT}, gen_random_uuid(), gen_random_uuid(), 'No group', '${uuid(invite.id)}')`,
+    ], /violates foreign key|violates RESTRICT/);
+    await refuses([join(person, uuid(group), wishlist)], /own tenancy group/);
+    await refuses([`update tenancy_group set service_tenant_id = ${TENANT} where person_id = '${person}'`], /check constraint/);
+    await refuses([
+      `insert into invited_service (tenant_id, id, invite_id, service_id, other_role_ids)
+        values (${TENANT}, gen_random_uuid(), '${uuid(invite.id)}', '${uuid(wishlist)}', array['${uuid(mine)}', '${uuid(others)}']::uuid[])`,
+    ], /only roles of the service/);
   });
 
   // @spec(entities.person-address.rules.let-go-when-removed)
@@ -532,8 +640,9 @@ describe('the database itself', () => {
     const seen = await membership.asLogin(async (tx) => {
       await tx`select set_config('app.tenant_id', ${newId()}, true)`;
       const tables = await tx`select tablename as name from pg_tables where schemaname = 'public'`;
-      assert.equal(tables.length, 12);
-      const counts = await Promise.all(tables.map(({ name }) => tx`select id from ${tx(name === 'idempotency_key' ? 'person' : name)}`));
+      assert.equal(tables.length, 15);
+      const own = tables.filter(({ name }) => name !== 'idempotency_key' && name !== 'operation_run');
+      const counts = await Promise.all(own.map(({ name }) => tx`select id from ${tx(name)}`));
       return counts.flat().length;
     });
     assert.equal(seen, 0);
@@ -551,22 +660,23 @@ describe('the longest values the contract takes, all in letters', () => {
 
     it(`of ${bytes} bytes each, work in every operation that saves or looks for one`, async () => {
       const [audience, issuer, name] = [letters(500), letters(500), letters(64)];
-      const { id: service } = await action('makeServiceKnown', { audience, name }).then((answer) => answer.service);
-      assert.equal((await action('makeServiceKnown', { audience, name })).service.id, service);
+      const known = { audience, name, roles: ['A'.repeat(64)] };
+      const { id: service } = (await action('makeServiceKnown', known)).service;
+      assert.equal(refusal(await membership.call('action', 'makeServiceKnown', known)), 'ServiceAlreadyKnown');
       const services = [{ service }];
 
       const subject = `${letters(250)}|${letters(249)}`;
       const address = `${letters(200)}@${letters(53)}`;
       assert.deepEqual([audience, issuer, subject, address, name].map((value) => value.length), [500, 500, 500, 254, 64]);
       const given = { audience, issuer, subject, address, providerVouches: false };
-      const { addressVerification } = await action('recordVerifiedAddress', { issuer, subject, address });
-      assert.deepEqual((await action('recordVerifiedAddress', { issuer, subject, address })).addressVerification, addressVerification);
+      await action('recordVerifiedAddress', { issuer, subject, address });
+      assert.equal(refusal(await membership.call('action', 'recordVerifiedAddress', { issuer, subject, address })), 'AddressAlreadyVerified');
       const { code } = await owner('createInviteCode', { intendedFor: name, services });
       const next = await owner('createInviteCode', { intendedFor: name, services });
       assert.equal(refusal(await membership.call('action', 'useSignInCode', { ...given, code })), 'CodeRefused');
       const { signIn: gotIn } = await action('useSignInCode', { ...given, code: next.code });
       assert.equal((await action('resolveSignIn', given)).signIn.userId, gotIn.userId);
-      const [method] = (await owner('signInMethods', { person: gotIn.userId })).items;
+      const [method] = (await owner('signInMethods', { person: await personWith(gotIn.userId) })).items;
       assert.deepEqual([method.issuer, method.subject, method.verifiedAddress], [issuer, subject, address]);
 
       // Another sign-in, though all but its last letter is the same. So is one with the pair cut in another place.
@@ -581,7 +691,7 @@ describe('the longest values the contract takes, all in letters', () => {
       assert.equal(refusal(await membership.call('owner', 'addPersonByAddress', waiting)), 'AddressAlreadyWaiting');
       const google = { audience, issuer, subject: `google-oauth2|${letters(486)}`, address: awaited, providerVouches: true };
       assert.equal(google.subject.length, 500);
-      const { userId } = (await action('resolveSignIn', google)).signIn;
+      const userId = await personWith((await action('resolveSignIn', google)).signIn.userId);
       await owner('removePerson', { id: userId });
       const [held] = await addressesOf(userId);
       await action('recordVerifiedAddress', { issuer, subject: google.subject, address: awaited });
@@ -595,9 +705,14 @@ it('people whom a person invited are listed for that person, a page at a time', 
   const inviter = await newPerson();
   const invited = Array.from({ length: 3 }, newId);
   for (const id of invited) {
-    await membership.asLogin((tx) => tx`
-      insert into person (tenant_id, id, name, invite_id, invited_by_person_id)
-      values (${uuid(DIRECTORY)}, ${id}, 'Guest', ${uuid(inviter.invite.id)}, ${uuid(inviter.id)})`);
+    await membership.asLogin(async (tx) => {
+      await tx`
+        insert into person (tenant_id, id, user_id, name, invite_id, invited_by_person_id)
+        values (${uuid(DIRECTORY)}, ${id}, ${newId()}, 'Guest', ${uuid(inviter.invite.id)}, ${uuid(inviter.id)})`;
+      await tx`
+        insert into tenancy_group (tenant_id, id, person_id, service_tenant_id, name)
+        values (${uuid(DIRECTORY)}, ${newId()}, ${id}, ${newId()}, 'Guest')`;
+    });
   }
   const first = await owner('people', { invitedByPerson: inviter.id, first: 2 });
   const second = await owner('people', { invitedByPerson: inviter.id, first: 2, after: first.next });

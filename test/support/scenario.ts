@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { startMembership, type Answer, type CallerName, type RunningMembership } from './membership.ts';
-import { testServer } from './postgres-server.ts';
+import type { Answer, CallerName, RunningMembership } from './membership.ts';
 
 export const ISSUER = 'https://example.eu.auth0.com/';
 export const WISHLIST = 'https://wishlist.example.org/mcp';
@@ -52,6 +51,7 @@ export interface SignInArguments {
 export interface ServiceWithRole {
   service: string;
   role?: 'ADMIN' | 'MEMBER';
+  otherRoles?: string[];
 }
 
 export function signInArguments({ address, subject, ...rest }: SignInArguments) {
@@ -64,6 +64,12 @@ export function signInArguments({ address, subject, ...rest }: SignInArguments) 
     ...(address === null ? {} : { address: address ?? ownAddress(subject) }),
   };
 }
+
+/** What each edit is an edit of. Its caller says which version of that they saw. */
+const EDITED: Record<string, string> = {
+  renameTenancyGroup: 'tenancyGroup', changeTenantId: 'tenancyGroup', renamePerson: 'person', changeUserId: 'person',
+  changeDefaultTenancyGroup: 'serviceAccess', changeServiceRole: 'serviceAccess',
+};
 
 /** Short ways to call a running service, with nothing set up in it. */
 export function client(membership: RunningMembership) {
@@ -83,31 +89,44 @@ export function client(membership: RunningMembership) {
     return items;
   };
   const get = (query: string, id: string) => owner(query, { id });
-  return { membership, owner, action, all, get };
+  /** An edit based on the record as it is now, or on version 1 when there is none. */
+  const tryEdit = async (operation: string, args: { id: string; [argument: string]: unknown }) => {
+    const { result } = await membership.call('owner', EDITED[operation]!, { id: args.id });
+    return membership.call('owner', operation, { expectedVersion: result?.version ?? 1, ...args });
+  };
+  const edit = async (operation: string, args: { id: string; [argument: string]: unknown }) => worked(await tryEdit(operation, args));
+  return { membership, owner, action, all, get, tryEdit, edit };
 }
 
-/** A directory with one tenancy group and two services, and short ways to do what the tests keep doing. */
+/** A directory with two services, one with two roles, and short ways to do what the tests keep doing. */
 export async function setUp(membership: RunningMembership) {
-  const { owner, action, all, get } = client(membership);
-  const { tenancyGroup } = await owner('createTenancyGroup', { name: 'Home' });
-  const known = async (name: string, audience: string) => (await action('makeServiceKnown', { name, audience })).service;
-  const wishlist = await known('Wishlist', WISHLIST);
-  const recipes = await known('Recipes', RECIPES);
+  const { owner, action, all, get, tryEdit, edit } = client(membership);
+  const known = async (name: string, audience: string, roles: string[]) => (await action('makeServiceKnown', { name, audience, roles })).service;
+  const wishlist = await known('Wishlist', WISHLIST, ['CHAT', 'EDITOR', 'AUDITOR']);
+  const recipes = await known('Recipes', RECIPES, ['CHAT', 'COOK']);
+  const role = Object.fromEntries((await all('serviceRoles')).map((each) => [each.name, each.id])) as Record<'EDITOR' | 'AUDITOR' | 'COOK', string>;
   const toWishlist: ServiceWithRole[] = [{ service: wishlist.id }];
   const toRecipes: ServiceWithRole[] = [{ service: recipes.id }];
 
   const resolve = (signIn: SignInArguments) => membership.call('action', 'resolveSignIn', signInArguments(signIn));
   const useCode = (signIn: SignInArguments, code: string) =>
     membership.call('action', 'useSignInCode', { ...signInArguments(signIn), code });
-  const verify = async (subject: string, address = ownAddress(subject), issuer = ISSUER) =>
-    (await action('recordVerifiedAddress', { issuer, subject, address })).addressVerification;
+  /** The record of a verified address, new or from before. */
+  const verify = async (subject: string, address = ownAddress(subject), issuer = ISSUER) => {
+    const { result, error } = await membership.call('action', 'recordVerifiedAddress', { issuer, subject, address });
+    return (result ?? error).addressVerification;
+  };
 
   /** Made out to somebody else each time, because a code for the same one replaces the last. */
-  const makeCode = (services = toWishlist, intendedFor = `Rook ${++count}`): Promise<{ invite: any; replacedInvite: any; code: string }> =>
-    owner('createInviteCode', { intendedFor, services });
-  const awaitAddress = async (address: string, services = toWishlist, personId?: string) =>
-    (await owner('addPersonByAddress', { address, services, ...(personId === undefined ? {} : { personId }) })).invite;
+  const makeCode = (
+    services = toWishlist, intendedFor = `Rook ${++count}`, tenancyGroup?: string,
+  ): Promise<{ invite: any; replacedInvite: any; code: string }> => owner('createInviteCode', { intendedFor, services, tenancyGroup });
+  const awaitAddress = async (address: string, services = toWishlist, tenancyGroup?: string) =>
+    (await owner('addPersonByAddress', { address, services, tenancyGroup })).invite;
   const makeAccountCode = (person: string): Promise<{ accountCode: any; code: string }> => owner('createAccountCode', { person });
+
+  /** The person whom services know by a user ID. */
+  const personWith = async (userId: string): Promise<string> => (await all('people')).find((person) => person.userId === userId).id;
 
   /** Somebody new, let in with a code, by a Google sign-in unless told otherwise. */
   const newPerson = async (signIn: Partial<SignInArguments> = {}, services = toWishlist) => {
@@ -116,17 +135,27 @@ export async function setUp(membership: RunningMembership) {
     const { code, invite } = await makeCode(services);
     const audience = services[0]!.service === recipes.id ? RECIPES : WISHLIST;
     const { signIn: who } = worked(await useCode({ audience, ...signIn, subject }, code));
-    return { id: who.userId as string, subject, address, invite, code };
+    const id: string = (await get('invite', invite.id)).usedBy;
+    const { userId, ownTenancyGroup } = await get('person', id);
+    assert.equal(who.userId, userId);
+    return { id, userId: userId as string, group: ownTenancyGroup as string, subject, address, invite, code };
   };
   /** One more way for a person to sign in, added by an account code: Discord unless told otherwise. */
   const addWay = async (person: string, signIn: Partial<SignInArguments> = {}) => {
     const added = { subject: newSubject('oauth2|discord'), ...signIn };
     const { code } = await makeAccountCode(person);
-    assert.equal(worked(await useCode(added, code)).signIn.userId, person);
+    assert.equal(worked(await useCode(added, code)).signIn.userId, (await get('person', person)).userId);
     return added;
   };
   const remove = (id: string) => owner('removePerson', { id });
   const letIn = (person: string, service = wishlist.id) => owner('allowService', { person, service });
+
+  const accessTo = async (person: string, service = wishlist.id) => (await all('serviceAccesses', { person, service }))[0];
+  /** Puts a person in somebody else's tenancy group. */
+  const putIn = async (person: string, tenancyGroup: string, more: { service?: string; worksThere?: boolean } = {}) =>
+    (await owner('putInTenancyGroup', { person, tenancyGroup, service: wishlist.id, ...more })).membership;
+  const giveRole = async (person: string, roleId: string, service = wishlist.id) =>
+    (await owner('giveRole', { serviceAccess: (await accessTo(person, service)).id, role: roleId })).givenRole;
 
   const methodsOf = (person: string) => all('signInMethods', { person });
   const accessesOf = async (person: string) =>
@@ -145,26 +174,16 @@ export async function setUp(membership: RunningMembership) {
   /** All that the owner can read, to show that a call changed nothing. */
   const everything = async () => {
     const lists = [
-      'services', 'tenancyGroups', 'people', 'personAddresses', 'signInMethods', 'memberships', 'serviceAccesses',
+      'services', 'serviceRoles', 'givenRoles', 'tenancyGroups', 'people', 'personAddresses', 'signInMethods', 'memberships', 'serviceAccesses',
       'invites', 'invitedServices', 'accountCodes',
     ];
     return Object.fromEntries(await Promise.all(lists.map(async (list) => [list, await all(list)] as const)));
   };
 
   return {
-    membership, owner, action, all, get, tenancyGroup, wishlist, recipes, toWishlist, toRecipes,
-    resolve, useCode, verify, makeCode, awaitAddress, makeAccountCode, newPerson, addWay, remove, letIn, letGo,
-    methodsOf, accessesOf, addressesOf, inviteStatus, accountCodeStatus, everything,
+    membership, owner, action, all, get, tryEdit, edit, wishlist, recipes, role, toWishlist, toRecipes,
+    resolve, useCode, verify, makeCode, awaitAddress, makeAccountCode, personWith, newPerson, addWay, remove, letIn, letGo, putIn, giveRole,
+    accessTo, methodsOf, accessesOf, addressesOf, inviteStatus, accountCodeStatus, everything,
   };
 }
 export type Scenario = Awaited<ReturnType<typeof setUp>>;
-
-/** A service of its own, for a test that needs a directory with nothing in it. */
-export async function withEmptyDirectory(test: (empty: ReturnType<typeof client>) => Promise<void>) {
-  const membership = await startMembership(testServer());
-  try {
-    await test(client(membership));
-  } finally {
-    await membership.close();
-  }
-}

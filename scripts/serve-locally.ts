@@ -14,9 +14,9 @@ console.log(`The membership service answers at ${membership.address}, and its ad
 
 Tokens that work for this run only, for a day:
 
-export OWNER_TOKEN=${await membership.token('owner', aDay)}
+export OWNER_TOKEN=${await membership.token('owner', { expiresIn: aDay })}
 
-export ACTION_TOKEN=${await membership.token('action', aDay)}
+export ACTION_TOKEN=${await membership.token('action', { expiresIn: aDay })}
 
 Ctrl+C stops it.`);
 

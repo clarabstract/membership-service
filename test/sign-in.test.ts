@@ -19,7 +19,8 @@ after(() => membership.close());
 const UNKNOWN = 'https://unknown.example.org/mcp';
 /** The answer of a sign-in that has to get in. */
 const gotIn = async (signIn: SignInArguments) => worked(await s.resolve(signIn));
-const userId = async (signIn: SignInArguments) => (await gotIn(signIn)).signIn.userId as string;
+/** Which person it is. */
+const whoIs = async (signIn: SignInArguments) => s.personWith((await gotIn(signIn)).signIn.userId);
 
 // @spec(entities.person.rules.verified-first)
 describe('a sign-in that belongs to nobody and has no verified address', () => {
@@ -76,15 +77,17 @@ describe('a refused sign-in', () => {
 });
 
 describe('a new sign-in with an address the owner added', () => {
-  it('becomes a new person in the group and the services of the invite, which is then used', async () => {
+  it('becomes a new person with a tenancy group of their own, in the services of the invite, which is then used', async () => {
     const [address, subject] = [newAddress(), newSubject()];
     const invite = await s.awaitAddress(address, [{ service: s.wishlist.id, role: 'ADMIN' }, { service: s.recipes.id }]);
     const answer = await gotIn({ subject, address: address.toUpperCase() });
-    const { userId: id } = answer.signIn;
+    const { userId, defaultTenantId } = answer.signIn;
+    const id = await s.personWith(userId);
     assert.deepEqual(answer, {
       signIn: {
-        userId: id, role: 'ADMIN', defaultTenancyGroupId: s.tenancyGroup.id,
-        tenancyGroups: [{ tenancyGroupId: s.tenancyGroup.id, name: 'Home' }],
+        userId, role: 'ADMIN', otherRoles: [], defaultTenantId,
+        // An address can't be a group's name.
+        tenancyGroups: [{ tenantId: defaultTenantId, name: `Group ${defaultTenantId}` }],
       },
       addressUnverified: false,
       errors: [],
@@ -94,7 +97,11 @@ describe('a new sign-in with an address the owner added', () => {
     assertNow(used.usedAt);
     const person = await s.get('person', id);
     assert.deepEqual(person, {
-      id, name: address, defaultTenancyGroup: s.tenancyGroup.id, invitedByPerson: null, invite: invite.id, joinedAt: person.joinedAt,
+      id, version: 1, name: address, status: 'LET_IN', userId, ownTenancyGroup: person.ownTenancyGroup, invitedByPerson: null, invite: invite.id,
+      joinedAt: person.joinedAt,
+    });
+    assert.deepEqual(await s.get('tenancyGroup', person.ownTenancyGroup), {
+      id: person.ownTenancyGroup, version: 1, name: `Group ${defaultTenantId}`, person: id, tenantId: defaultTenantId,
     });
     assertNow(person.joinedAt);
     const methods = await s.methodsOf(id);
@@ -102,11 +109,11 @@ describe('a new sign-in with an address the owner added', () => {
       [[subject, ISSUER, address, 'ACTIVE']]);
     assert.deepEqual(await s.addressesOf(id), [[address, 'HELD']]);
     assert.deepEqual(await s.accessesOf(id), [[s.wishlist.id, 'ADMIN'], [s.recipes.id, 'MEMBER']].sort());
-    assert.equal((await s.all('memberships', { person: id })).length, 1);
+    assert.deepEqual(await s.all('memberships', { person: id }), []);
 
     // The same again answers the same, and from then on the address doesn't matter.
     assert.deepEqual(await gotIn({ subject, address }), answer);
-    for (const rest of [{ address: newAddress() }, { address: null }]) assert.equal(await userId({ subject, ...rest }), id);
+    for (const rest of [{ address: newAddress() }, { address: null }]) assert.equal(await whoIs({ subject, ...rest }), id);
     // The invite works for nobody else.
     assert.equal(provider(await s.resolve({ subject: newSubject(), address })), 'google-oauth2');
   });
@@ -151,7 +158,7 @@ describe('a known sign-in', () => {
     ];
     for (const [rest, unverified] of cases) {
       const answer = await gotIn({ subject, ...rest });
-      assert.deepEqual([answer.signIn.userId, answer.addressUnverified], [id, unverified], JSON.stringify(rest));
+      assert.deepEqual([await s.personWith(answer.signIn.userId), answer.addressUnverified], [id, unverified], JSON.stringify(rest));
     }
   });
 
@@ -175,7 +182,7 @@ describe('a known sign-in', () => {
 
   it('gets in with another person\'s address, which stays theirs', async () => {
     const [one, two] = [await s.newPerson(), await s.newPerson()];
-    assert.equal(await userId({ subject: one.subject, address: two.address }), one.id);
+    assert.equal(await whoIs({ subject: one.subject, address: two.address }), one.id);
     assert.deepEqual(await s.addressesOf(one.id), [[one.address, 'HELD']]);
     assert.deepEqual(await s.addressesOf(two.id), [[two.address, 'HELD']]);
     // What it last brought is kept, though it is another's.
@@ -208,7 +215,7 @@ describe('an address the owner added, brought by someone who is let in', () => {
     const address = newAddress();
     const invite = await s.awaitAddress(address, [{ service: s.wishlist.id, role: 'ADMIN' }, { service: s.recipes.id, role: 'ADMIN' }]);
     const people = await s.all('people');
-    assert.equal(await userId({ subject, address }), id);
+    assert.equal(await whoIs({ subject, address }), id);
     assert.deepEqual(await s.accessesOf(id), [[s.wishlist.id, 'MEMBER'], [s.recipes.id, 'ADMIN']].sort());
     assert.equal((await s.get('invite', invite.id)).usedBy, id);
     assert.ok((await s.addressesOf(id)).some(([each]) => each === address));
@@ -220,19 +227,19 @@ describe('an address the owner added, brought by someone who is let in', () => {
       const { id, subject } = await s.newPerson();
       const address = newAddress();
       const invite = await s.awaitAddress(address, s.toRecipes);
-      assert.equal(await userId({ subject, address, audience }), id);
+      assert.equal(await whoIs({ subject, address, audience }), id);
       assert.equal(await s.inviteStatus(invite.id), 'USED');
-      assert.equal(await userId({ subject, audience: RECIPES }), id);
+      assert.equal(await whoIs({ subject, audience: RECIPES }), id);
     }
   });
 
-  it('is used for someone who can use no service but is still in the group', async () => {
+  it('is used for someone who can use no service but isn\'t removed', async () => {
     const { id, subject } = await s.newPerson();
     const [access] = await s.all('serviceAccesses', { person: id });
     await s.owner('removeServiceAccess', { id: access.id });
     const address = newAddress();
     await s.awaitAddress(address, s.toRecipes);
-    assert.equal(await userId({ subject, address, audience: RECIPES }), id);
+    assert.equal(await whoIs({ subject, address, audience: RECIPES }), id);
   });
 
   it('waits on where the sign-in is refused even so', async () => {
@@ -265,7 +272,7 @@ describe('an address the owner added, brought by someone who is let in', () => {
       const address = newAddress();
       const invite = await s.awaitAddress(address, s.toRecipes);
       await s.verify(signIn.subject, address);
-      assert.equal(await userId({ ...signIn, address }), person.id);
+      assert.equal(await whoIs({ ...signIn, address }), person.id);
       assert.equal(await s.inviteStatus(invite.id), 'WITHDRAWN');
       assert.ok((await s.addressesOf(person.id)).some(([each]) => each === address));
       assert.equal(refusal(await s.resolve({ subject: person.subject, audience: RECIPES })), 'InviteNeeded');
@@ -291,7 +298,7 @@ describe('a removed person', () => {
 
     // Let back in by the owner, they are one who is let in again.
     await s.letIn(id);
-    assert.equal(await userId({ subject, address: awaited }), id);
+    assert.equal(await whoIs({ subject, address: awaited }), id);
     assert.equal(await s.inviteStatus(invite.id), 'USED');
   });
 });
@@ -352,7 +359,7 @@ describe('an address that was let go of', () => {
     const { address, id } = await formerHolder();
     assert.equal(provider(await s.resolve({ subject: newSubject(), address })), null);
     await s.awaitAddress(address);
-    const other = await userId({ subject: newSubject(), address });
+    const other = await whoIs({ subject: newSubject(), address });
     assert.notEqual(other, id);
     assert.deepEqual(await s.addressesOf(other), [[address, 'HELD']]);
   });
@@ -378,13 +385,13 @@ describe('an address that was let go of', () => {
     const discord = await s.addWay(id);
     for (const signIn of [{ subject }, discord]) {
       const answer = await gotIn({ ...signIn, address });
-      assert.deepEqual([answer.signIn.userId, answer.addressUnverified], [id, false]);
+      assert.deepEqual([await s.personWith(answer.signIn.userId), answer.addressUnverified], [id, false]);
     }
     assert.equal(provider(await s.resolve({ subject, address, audience: RECIPES })), null);
     assert.equal(await s.inviteStatus(invite.id), 'WAITING');
     // Only the added way's own address became theirs.
     assert.deepEqual(await s.addressesOf(id), [[address, 'LET_GO'], [ownAddress(discord.subject), 'HELD']]);
-    assert.notEqual(await userId({ subject: newSubject(), address }), id);
+    assert.notEqual(await whoIs({ subject: newSubject(), address }), id);
   });
 
   it('is left alike by an earlier holder, after a later one let it go too', async () => {
@@ -404,7 +411,7 @@ describe('an address that was let go of', () => {
     const { address } = await formerHolder();
     const other = await s.newPerson();
     await s.awaitAddress(address, s.toRecipes);
-    assert.equal(await userId({ subject: other.subject, address, audience: RECIPES }), other.id);
+    assert.equal(await whoIs({ subject: other.subject, address, audience: RECIPES }), other.id);
     assert.ok((await s.addressesOf(other.id)).some(([each]) => each === address));
   });
 });
@@ -435,7 +442,7 @@ describe('a sign-in', () => {
     const { id, subject } = await s.newPerson({}, [{ service: s.wishlist.id, role: 'ADMIN' }, { service: s.recipes.id }]);
     for (const [audience, role] of [[WISHLIST, 'ADMIN'], [RECIPES, 'MEMBER']] as const) {
       const { signIn } = await gotIn({ subject, audience });
-      assert.deepEqual([signIn.userId, signIn.role], [id, role]);
+      assert.deepEqual([await s.personWith(signIn.userId), signIn.role], [id, role]);
     }
   });
 });

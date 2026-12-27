@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { startMembership, type RunningMembership } from './support/membership.ts';
 import { testServer } from './support/postgres-server.ts';
 import {
-  assertNow, BAD_INPUT, DAY, newAddress, newId, newSubject, refusal, setUp, WISHLIST, withEmptyDirectory, worked, type Scenario,
+  assertNow, BAD_INPUT, DAY, newAddress, newId, newSubject, refusal, setUp, worked, type Scenario,
 } from './support/scenario.ts';
 
 let membership: RunningMembership;
@@ -29,7 +29,7 @@ describe('making an invite code', () => {
     const { invite, code } = answer;
     assert.equal(answer.replacedInvite, null);
     assert.deepEqual(invite, {
-      id: invite.id, intendedFor: 'Rook from work', wayIn: 'CODE', status: 'WAITING', services: invite.services, personId: null,
+      id: invite.id, intendedFor: 'Rook from work', wayIn: 'CODE', status: 'WAITING', services: invite.services, tenancyGroup: null,
       madeAt: invite.madeAt, lapsesAt: invite.lapsesAt, usedBy: null, usedAt: null,
     });
     assertNow(invite.madeAt);
@@ -117,7 +117,7 @@ describe('adding a person by address', () => {
     const address = newAddress();
     const invite = await s.awaitAddress(address.toUpperCase(), [{ service: s.wishlist.id, role: 'ADMIN' }]);
     assert.deepEqual(invite, {
-      id: invite.id, intendedFor: address, wayIn: 'ADDRESS', status: 'WAITING', services: invite.services, personId: null,
+      id: invite.id, intendedFor: address, wayIn: 'ADDRESS', status: 'WAITING', services: invite.services, tenancyGroup: null,
       madeAt: invite.madeAt, lapsesAt: invite.lapsesAt, usedBy: null, usedAt: null,
     });
     assertNow(invite.madeAt);
@@ -193,28 +193,18 @@ describe('any invite', () => {
 
   for (const [way, make] of ways) {
     it(`${way} needs at least one service, each once, and each known`, async () => {
+      await s.newPerson();
       const before = await s.everything();
       const one = { service: s.wishlist.id };
       for (const services of [[], [one, one], [one, { ...one, role: 'ADMIN' }], [{ ...one, role: 'OWNER' }], [{ service: 'wishlist' }]]) {
         assert.equal((await make({ services })).code, BAD_INPUT, JSON.stringify(services));
       }
-      for (const services of [[{ service: newId() }], [one, { service: newId() }], [{ service: s.tenancyGroup.id }]]) {
+      for (const services of [[{ service: newId() }], [one, { service: newId() }], [{ service: (await s.all('tenancyGroups'))[0].id }]]) {
         assert.equal(refusal(await make({ services })), 'NotFound', JSON.stringify(services));
       }
       assert.deepEqual(await s.everything(), before);
     });
   }
-
-  // @spec(entities.invite.rules.group-first)
-  it('is refused until there is a tenancy group', () =>
-    withEmptyDirectory(async ({ membership, action, all }) => {
-      const { service } = await action('makeServiceKnown', { name: 'Wishlist', audience: WISHLIST });
-      const services = [{ service: service.id }];
-      const code = await membership.call('owner', 'createInviteCode', { intendedFor: 'Rook', services });
-      const address = await membership.call('owner', 'addPersonByAddress', { address: newAddress(), services });
-      assert.deepEqual([refusal(code), refusal(address)], ['TenancyGroupNeeded', 'TenancyGroupNeeded']);
-      assert.deepEqual(await all('invites'), []);
-    }));
 });
 
 describe('withdrawing an invite', () => {
@@ -242,47 +232,5 @@ describe('withdrawing an invite', () => {
       assert.deepEqual(answer.error.invite, invite);
     }
     assert.equal(refusal(await membership.call('owner', 'withdrawInvite', { id: newId() })), 'NotFound');
-  });
-});
-
-// @spec(entities.person.rules.own-id)
-describe('a person ID that a service already uses', () => {
-  const add = (personId: string, address = newAddress()) => addByAddress(address, { personId });
-
-  it('becomes the ID of the person who signs in with the address', async () => {
-    const [personId, address] = [newId(), newAddress()];
-    assert.equal(worked(await add(personId, address)).invite.personId, personId);
-    assert.equal(worked(await s.resolve({ subject: newSubject(), address })).signIn.userId, personId);
-    assert.equal((await s.get('person', personId)).name, address);
-  });
-
-  it('is refused in any other form', async () => {
-    for (const personId of ['rook', '', newId().slice(1), '123e4567-e89b-12d3-a456-426614174000']) {
-      assert.equal((await add(personId)).code, BAD_INPUT, personId);
-    }
-  });
-
-  it('is refused when a person here has it, removed or not', async () => {
-    const { id } = await s.newPerson();
-    assert.equal(refusal(await add(id)), 'PersonIdTaken');
-    await s.remove(id);
-    assert.equal(refusal(await add(id)), 'PersonIdTaken');
-  });
-
-  it('is promised by one waiting invite at a time, and free again when that one ends unused', async () => {
-    const personId = newId();
-    const first = worked(await add(personId)).invite;
-    assert.equal(refusal(await add(personId)), 'PersonIdTaken');
-    await s.owner('withdrawInvite', { id: first.id });
-    await membership.lapse('invite', worked(await add(personId)).invite.id);
-    worked(await add(personId));
-  });
-
-  it('goes unused when the Google account is somebody\'s already', async () => {
-    const { id, subject } = await s.newPerson();
-    const [personId, address] = [newId(), newAddress()];
-    worked(await add(personId, address));
-    assert.equal(worked(await s.resolve({ subject, address })).signIn.userId, id);
-    assert.equal(refusal(await membership.call('owner', 'person', { id: personId })), 'NotFound');
   });
 });

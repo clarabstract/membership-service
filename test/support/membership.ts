@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { OPERATION_RUN_TABLE_SQL } from 'graphql-command-runner';
 import postgres, { type Sql, type TransactionSql } from 'postgres';
 import { startService, type RunningService, type ServiceSettings } from 'service-surfaces-host';
 import { startLocalIssuer, type LocalIssuer } from 'jwt-tenant-auth/local-issuer';
@@ -41,6 +42,8 @@ export async function createDatabase(server: ServerRole): Promise<MembershipData
   await setup.setLoginSettings();
   await setup.setRights();
   await setup.checkRights();
+  // The setup doesn't make the runner's record of who ran what yet, so this does.
+  await owner.unsafe(`${OPERATION_RUN_TABLE_SQL}; grant insert on operation_run to ${login}`);
   return { url: `postgresql://${login}:${loginPassword}@127.0.0.1:${port}/${name}?sslmode=disable`, owner };
 }
 
@@ -55,7 +58,17 @@ export function uuid(id: string): string {
     .toString(16).padStart(32, '0').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 }
 
-const SCOPES = ['membership:read', 'membership:write'];
+/** The form on the wire of an ID as the database has it. */
+export function wire(id: string): string {
+  let bits = BigInt(`0x${id.replaceAll('-', '')}`);
+  return Array.from({ length: 26 }, () => {
+    const digit = '0123456789abcdefghjkmnpqrstvwxyz'[Number(bits & 31n)]!;
+    bits >>= 5n;
+    return digit;
+  }).reverse().join('');
+}
+
+const SCOPES = ['membership:read', 'membership:write', 'membership:admin'];
 /** The owner signed in on the admin page, the Action's credential, and somebody else. */
 export const CALLERS = {
   owner: { userId: '01jdq8m2k4t9v6x3c5b7n0p2r4', roles: ['CHAT', 'OWNER'] },
@@ -77,9 +90,14 @@ export interface RunningMembership {
   readonly issuer: LocalIssuer;
   readonly database: MembershipDatabase;
   readonly address: string;
-  token(caller: CallerName, expiresIn?: number): Promise<string>;
+  token(caller: CallerName, options?: { expiresIn?: number; scopes?: string[] }): Promise<string>;
   /** Calls an operation over JSON-RPC, as the membership Action does. */
   call(caller: CallerName, operation: string, args?: object): Promise<Answer>;
+  /**
+   * The owner's edit over GraphQL, as the admin page sends it: how it was refused, by code or by the declared error's name, or
+   * undefined when it worked. JSON-RPC can't be asked this: jsonrpc-surface still answers an outdated edit as an unexpected error.
+   */
+  editRefusal(operation: string, args: object): Promise<string | undefined>;
   /** Runs SQL in the directory tenant as the service's own login. */
   asLogin<T>(work: (tx: TransactionSql) => Promise<T>): Promise<T>;
   /** Moves the end of an invite or an account code to now, which only the tables' owner can. */
@@ -96,6 +114,8 @@ export async function startMembership(
   const database = await createDatabase(server);
   const issuer = await startLocalIssuer({ mode });
   const publicAddress = `http://127.0.0.1:${settings.http1Port ?? 8080}`;
+  // As a deploy sets it, for what the service itself reads.
+  process.env['PUBLIC_ADDRESS'] = publicAddress;
   const running = await startService(service, {
     databaseUrl: database.url,
     directDatabaseUrl: database.url,
@@ -107,13 +127,13 @@ export async function startMembership(
   });
   const address = `http://127.0.0.1:${running.http1Port}`;
   const loginSql = postgres(database.url, { max: 2, onnotice: () => {} });
-  const token = (caller: CallerName, expiresIn = 300) =>
+  const token = (caller: CallerName, { expiresIn = 300, scopes = SCOPES }: { expiresIn?: number; scopes?: string[] } = {}) =>
     issuer.issueToken({
       audience: `${publicAddress}/mcp`,
       userId: CALLERS[caller].userId,
       tenants: { [DIRECTORY]: CALLERS[caller].roles },
       defaultTenant: DIRECTORY,
-      scopes: SCOPES,
+      scopes,
       expiresIn,
     });
   return {
@@ -122,6 +142,15 @@ export async function startMembership(
     database,
     address,
     token,
+    async editRefusal(operation, args) {
+      const answer = await fetch(`${address}/graphql`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token('owner')}` },
+        body: JSON.stringify({ variables: args, extensions: { persistedQuery: { version: 1, sha256Hash: `admin-ui:${operation}` } } }),
+      });
+      const { data, errors } = (await answer.json()) as any;
+      return errors?.[0].extensions.code ?? data[operation].errors[0]?.__typename;
+    },
     async call(caller, operation, args = {}) {
       const response = await fetch(`${address}/jsonrpc`, {
         method: 'POST',

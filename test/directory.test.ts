@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { startMembership, type CallerName, type RunningMembership } from './support/membership.ts';
+import { DIRECTORY, startMembership, uuid, type CallerName, type RunningMembership } from './support/membership.ts';
 import { testServer } from './support/postgres-server.ts';
 import {
-  BAD_INPUT, newAddress, newId, newSubject, NOT_ALLOWED, RECIPES, refusal, setUp, signInArguments, WISHLIST,
-  withEmptyDirectory, worked, type Scenario,
+  BAD_INPUT, newAddress, newId, newSubject, NOT_ALLOWED, RECIPES, refusal, setUp, signInArguments, WISHLIST, worked, type Scenario,
 } from './support/scenario.ts';
 
 let membership: RunningMembership;
@@ -16,12 +15,12 @@ before(async () => {
 after(() => membership.close());
 
 const OWNER_OPERATIONS = [
-  'service', 'services', 'tenancyGroup', 'tenancyGroups', 'person', 'people', 'personAddress', 'personAddresses',
-  'signInMethod', 'signInMethods', 'membership', 'memberships', 'serviceAccess', 'serviceAccesses', 'invite', 'invites',
-  'invitedService', 'invitedServices', 'accountCode', 'accountCodes', 'createTenancyGroup', 'renameTenancyGroup',
-  'removeTenancyGroup', 'addPersonByAddress', 'createInviteCode', 'withdrawInvite', 'createAccountCode',
-  'withdrawAccountCode', 'endSignInMethod', 'releaseAddress', 'renamePerson', 'allowService', 'changeServiceRole',
-  'removeServiceAccess', 'removePerson',
+  'service', 'services', 'serviceRole', 'serviceRoles', 'givenRole', 'givenRoles', 'tenancyGroup', 'tenancyGroups', 'person', 'people',
+  'personAddress', 'personAddresses', 'signInMethod', 'signInMethods', 'membership', 'memberships', 'serviceAccess', 'serviceAccesses',
+  'invite', 'invites', 'invitedService', 'invitedServices', 'accountCode', 'accountCodes', 'renameTenancyGroup', 'changeTenantId',
+  'putInTenancyGroup', 'removeFromTenancyGroup', 'changeDefaultTenancyGroup', 'addPersonByAddress', 'createInviteCode', 'withdrawInvite',
+  'createAccountCode', 'withdrawAccountCode', 'endSignInMethod', 'releaseAddress', 'renamePerson', 'changeUserId', 'allowService',
+  'changeServiceRole', 'giveRole', 'takeRoleAway', 'removeServiceAccess', 'removePerson',
 ];
 const ACTION_OPERATIONS = ['makeServiceKnown', 'resolveSignIn', 'useSignInCode', 'recordVerifiedAddress'];
 
@@ -41,6 +40,18 @@ describe('who may call what', () => {
         assert.equal(await allowed('action', operation), !byOwner, `action, ${operation}`);
         assert.equal(await allowed('other', operation), false, `other, ${operation}`);
       }
+    }
+  });
+
+  it('is nobody with a token that lacks the admin scope, the owner and the Action included', async () => {
+    for (const [caller, method] of [['owner', 'people'], ['action', 'makeServiceKnown']] as const) {
+      const token = await membership.token(caller, { scopes: ['membership:read', 'membership:write'] });
+      const answer = await fetch(`${membership.address}/jsonrpc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }),
+      });
+      assert.equal(((await answer.json()) as any).error.code, NOT_ALLOWED, method);
     }
   });
 
@@ -75,7 +86,8 @@ describe('who may call what', () => {
 
 // @spec(entities.service.identity)
 describe('making a service known', () => {
-  const make = (audience: string, name = 'A service') => membership.call('action', 'makeServiceKnown', { audience, name });
+  const make = (audience: string, name = 'A service', roles: string[] = []) =>
+    membership.call('action', 'makeServiceKnown', { audience, name, roles });
   const newAudience = () => `https://${newId()}.example.org/mcp`;
 
   it('makes one service for an audience, and gives it the name of the latest call', async () => {
@@ -101,6 +113,60 @@ describe('making a service known', () => {
     worked(await s.resolve({ subject, audience }));
   });
 
+  it('says that nothing was new for the same name and roles in any order, and writes nothing, not even that it ran', async () => {
+    const audience = newAudience();
+    const runs = () => membership.database.owner.begin(async (tx) => {
+      await tx`select set_config('app.tenant_id', ${uuid(DIRECTORY)}, true)`;
+      return (await tx`select count(*)::int as runs from operation_run`)[0]!['runs'];
+    });
+    assert.ok((await runs()) > 0);
+    for (const roles of [[], ['CHAT', 'A', 'B']]) {
+      const { service } = worked(await make(audience, 'Same', roles));
+      const [before, ran] = [await s.everything(), await runs()];
+      for (const again of [roles, roles.toReversed(), roles.filter((role) => role !== 'CHAT')]) {
+        const answer = await make(audience, ' Same ', again);
+        assert.equal(refusal(answer), 'ServiceAlreadyKnown');
+        assert.deepEqual(answer.error.service, service);
+      }
+      assert.deepEqual([await s.everything(), await runs()], [before, ran]);
+    }
+  });
+
+  // @spec(entities.service-role.identity)
+  it('replaces the list of roles, and keeps a role that comes back the same one', async () => {
+    const audience = newAudience();
+    const { service } = worked(await make(audience, 'Roles', ['B', 'CHAT', 'A']));
+    const declared = async () => (await s.all('serviceRoles', { service: service.id })).map((role) => [role.name, role.id]);
+    const first = await declared();
+    assert.deepEqual(first.map(([name]) => name), ['B', 'A']);
+    worked(await make(audience, 'Roles', ['a', 'A']));
+    assert.deepEqual((await declared()).map(([name]) => name), ['A', 'a']);
+    const [b] = first;
+    assert.deepEqual(await s.get('serviceRole', b![1]), { id: b![1], service: service.id, name: 'B', declared: false });
+    worked(await make(audience, 'Roles', ['A', 'B']));
+    assert.deepEqual(await declared(), first);
+    worked(await make(audience, 'Roles', ['CHAT']));
+    assert.deepEqual(await declared(), []);
+  });
+
+  // @spec(entities.service-role.properties.name)
+  it('takes up to 64 roles, each once and in the format of one, and changes nothing otherwise', async () => {
+    const audience = newAudience();
+    const many = Array.from({ length: 64 }, (_, i) => `R${i}`);
+    worked(await make(audience, 'Many', many));
+    const before = await s.everything();
+    const bad = [
+      [...many, 'CHAT'], ['A', 'A'], ['CHAT', 'CHAT'], [''], ['1A'], ['_A'], ['A-B'], ['A B'], ['\u00c9'], ['A\n'], ['A'.repeat(65)],
+    ];
+    for (const roles of bad) assert.equal((await make(audience, 'Other', roles)).code, BAD_INPUT, JSON.stringify(roles));
+    assert.deepEqual(await s.everything(), before);
+    worked(await make(audience, 'Many', ['a_1', 'A'.repeat(64)]));
+  });
+
+  it('refuses this service\'s own audience', async () => {
+    assert.equal((await make(`${process.env['PUBLIC_ADDRESS']}/mcp`)).code, BAD_INPUT);
+  });
+
   it('tells services apart by the audience, character for character, and not by the name', async () => {
     const audience = newAudience();
     const ids = [];
@@ -122,150 +188,47 @@ describe('making a service known', () => {
   });
 });
 
-// @spec(entities.tenancy-group.identity)
-describe('the tenancy group', () => {
-  it('is not there until the owner makes it, and is made with nobody in it', () =>
-    withEmptyDirectory(async ({ owner, all }) => {
-      assert.deepEqual(await owner('tenancyGroups'), { items: [], next: null });
-      const { tenancyGroup } = await owner('createTenancyGroup', { name: 'Home' });
-      assert.deepEqual(await all('tenancyGroups'), [tenancyGroup]);
-      assert.deepEqual(await owner('tenancyGroup', { id: tenancyGroup.id }), tenancyGroup);
-      assert.deepEqual(await all('memberships'), []);
-    }));
-
-  it('can be only one', async () => {
-    for (const args of [{ name: 'Home' }, { name: 'Cabin' }, { name: 'Cabin', id: newId() }]) {
-      const answer = await membership.call('owner', 'createTenancyGroup', args);
-      assert.equal(refusal(answer), 'TenancyGroupExists');
-      assert.deepEqual(answer.error.tenancyGroup, s.tenancyGroup);
-    }
-    assert.deepEqual(await s.all('tenancyGroups'), [s.tenancyGroup]);
-  });
-
-  // @spec(entities.tenancy-group.rules.chosen-id)
-  it('gets the ID the owner chooses, in the form of every ID here', () =>
-    withEmptyDirectory(async ({ membership, owner, all }) => {
-      for (const id of ['home', '', newId().slice(1), `${newId()}0`, `u${newId().slice(1)}`, '123e4567-e89b-12d3-a456-426614174000']) {
-        assert.equal((await membership.call('owner', 'createTenancyGroup', { name: 'Home', id })).code, BAD_INPUT, id);
-      }
-      assert.deepEqual(await all('tenancyGroups'), []);
-      const id = newId();
-      assert.equal((await owner('createTenancyGroup', { name: 'Home', id })).tenancyGroup.id, id);
-    }));
-
-  // @spec(entities.tenancy-group.properties.name)
-  it('has a name saved trimmed and in NFC, of up to 64 characters as JavaScript counts them', () =>
-    withEmptyDirectory(async ({ owner }) => {
-      const { tenancyGroup } = await owner('createTenancyGroup', { name: '  Cafe\u0301\u3000' });
-      assert.equal(tenancyGroup.name, 'Caf\u00e9');
-      const names = ['x'.repeat(64), '🏠'.repeat(32), 'e\u0301'.repeat(64), '👩\u200d👧 home', 'a\u200cb', '✈\ufe0f', '!', '7'];
-      for (const name of names) {
-        const renamed = await owner('renameTenancyGroup', { id: tenancyGroup.id, name });
-        assert.equal(renamed.tenancyGroup.name, name.normalize('NFC'), JSON.stringify(name));
-      }
-    }));
-
-  it('refuses a name that breaks its format, when made and when renamed', async () => {
-    await withEmptyDirectory(async ({ membership, all }) => {
-      for (const name of BAD_NAMES) {
-        assert.equal((await membership.call('owner', 'createTenancyGroup', { name })).code, BAD_INPUT, JSON.stringify(name));
-      }
-      assert.deepEqual(await all('tenancyGroups'), []);
-    });
-    for (const name of BAD_NAMES) {
-      const answer = await membership.call('owner', 'renameTenancyGroup', { id: s.tenancyGroup.id, name });
-      assert.equal(answer.code, BAD_INPUT, JSON.stringify(name));
-    }
-    assert.equal((await s.get('tenancyGroup', s.tenancyGroup.id)).name, 'Home');
-  });
-
-  it('can be renamed, which shows at the next sign-in', async () => {
-    const { subject } = await s.newPerson();
-    for (let time = 0; time < 2; time++) {
-      const answer = await s.owner('renameTenancyGroup', { id: s.tenancyGroup.id, name: ' The house ' });
-      assert.deepEqual(answer, { tenancyGroup: { id: s.tenancyGroup.id, name: 'The house' }, errors: [] });
-    }
-    assert.deepEqual(worked(await s.resolve({ subject })).signIn.tenancyGroups, [{ tenancyGroupId: s.tenancyGroup.id, name: 'The house' }]);
-    await s.owner('renameTenancyGroup', { id: s.tenancyGroup.id, name: 'Home' });
-    assert.equal(refusal(await membership.call('owner', 'renameTenancyGroup', { id: newId(), name: 'x' })), 'NotFound');
-  });
-
-  // @spec(entities.tenancy-group.rules.removed-only-unused)
-  it('can be removed and made again with another ID until the first invite', () =>
-    withEmptyDirectory(async ({ membership, owner, all }) => {
-      const { tenancyGroup } = await owner('createTenancyGroup', { name: 'Home' });
-      assert.deepEqual(await owner('removeTenancyGroup', { id: tenancyGroup.id }), { id: tenancyGroup.id, errors: [] });
-      assert.deepEqual(await all('tenancyGroups'), []);
-      for (const id of [tenancyGroup.id, newId()]) {
-        assert.equal(refusal(await membership.call('owner', 'removeTenancyGroup', { id })), 'NotFound');
-      }
-      const id = newId();
-      assert.equal((await owner('createTenancyGroup', { name: 'Home', id })).tenancyGroup.id, id);
-    }));
-
-  it('stays once an invite was made, whatever became of it', async () => {
-    for (const way of ['createInviteCode', 'addPersonByAddress']) {
-      await withEmptyDirectory(async ({ membership, owner, action, all }) => {
-        const { tenancyGroup } = await owner('createTenancyGroup', { name: 'Home' });
-        const { service } = await action('makeServiceKnown', { name: 'Wishlist', audience: WISHLIST });
-        const who = way === 'createInviteCode' ? { intendedFor: 'Rook' } : { address: newAddress() };
-        const { invite } = await owner(way, { ...who, services: [{ service: service.id }] });
-        const remove = () => membership.call('owner', 'removeTenancyGroup', { id: tenancyGroup.id });
-        assert.equal(refusal(await remove()), 'TenancyGroupUsed');
-        await owner('withdrawInvite', { id: invite.id });
-        assert.equal(refusal(await remove()), 'TenancyGroupUsed');
-        assert.deepEqual(await all('tenancyGroups'), [tenancyGroup]);
-      });
-    }
-  });
-
-  it('is made once when the same call is sent again with its idempotency key', () =>
-    withEmptyDirectory(async ({ owner }) => {
-      const args = { name: 'Home', idempotencyKey: 'once' };
-      assert.deepEqual(await owner('createTenancyGroup', args), await owner('createTenancyGroup', args));
-    }));
-});
-
 // @spec(entities.person.properties.name)
 describe('renaming a person', () => {
   it('saves the name trimmed and in NFC, and two may go by the same one', async () => {
     const [one, two] = [await s.newPerson(), await s.newPerson()];
     const before = await s.get('person', one.id);
     for (const id of [one.id, one.id, two.id]) {
-      assert.equal((await s.owner('renamePerson', { id, name: ' Jose\u0301 ' })).person.name, 'Jos\u00e9');
+      assert.equal((await s.edit('renamePerson', { id, name: ' Jose\u0301 ' })).person.name, 'Jos\u00e9');
     }
-    assert.deepEqual(await s.get('person', one.id), { ...before, name: 'Jos\u00e9' });
+    assert.deepEqual(await s.get('person', one.id), { ...before, version: before.version + 1, name: 'Jos\u00e9' });
     assert.equal((await s.get('person', two.id)).name, 'Jos\u00e9');
   });
 
   it('works on a removed person too', async () => {
     const { id } = await s.newPerson();
     await s.remove(id);
-    assert.equal((await s.owner('renamePerson', { id, name: 'Rook' })).person.name, 'Rook');
+    assert.equal((await s.edit('renamePerson', { id, name: 'Rook' })).person.name, 'Rook');
   });
 
   it('refuses a name that breaks the format, and an unknown person', async () => {
     const { id } = await s.newPerson();
     const before = await s.get('person', id);
     for (const name of BAD_NAMES) {
-      assert.equal((await membership.call('owner', 'renamePerson', { id, name })).code, BAD_INPUT, JSON.stringify(name));
+      assert.equal((await s.tryEdit('renamePerson', { id, name })).code, BAD_INPUT, JSON.stringify(name));
     }
     assert.deepEqual(await s.get('person', id), before);
-    assert.equal(refusal(await membership.call('owner', 'renamePerson', { id: newId(), name: 'x' })), 'NotFound');
+    assert.equal(refusal(await s.tryEdit('renamePerson', { id: newId(), name: 'x' })), 'NotFound');
   });
 });
 
 // @spec(entities.service-access.identity)
 describe('letting a person use one more service', () => {
   it('keeps them the same person, with a role of its own there', async () => {
-    const { id, subject } = await s.newPerson();
+    const { id, group, subject } = await s.newPerson();
     const { serviceAccess } = await s.owner('allowService', { person: id, service: s.recipes.id, role: 'ADMIN' });
-    assert.deepEqual(serviceAccess, { id: serviceAccess.id, person: id, service: s.recipes.id, role: 'ADMIN' });
+    assert.deepEqual(serviceAccess, {
+      id: serviceAccess.id, version: 1, person: id, service: s.recipes.id, role: 'ADMIN', standing: 'admin', defaultTenancyGroup: group,
+    });
     for (const [audience, role] of [[WISHLIST, 'MEMBER'], [RECIPES, 'ADMIN']] as const) {
       const { signIn } = worked(await s.resolve({ subject, audience }));
-      assert.deepEqual([signIn.userId, signIn.role], [id, role]);
+      assert.deepEqual([await s.personWith(signIn.userId), signIn.role], [id, role]);
     }
-    assert.equal((await s.all('memberships', { person: id })).length, 1);
   });
 
   it('gives the role MEMBER when the owner says none, and changes nothing when they may use it already', async () => {
@@ -278,16 +241,16 @@ describe('letting a person use one more service', () => {
     assert.deepEqual(await s.everything(), before);
   });
 
-  it('lets a removed person back in: in the group again, for this service and no other', async () => {
+  it('lets a removed person back in: with their own tenancy group, for this service and no other', async () => {
     const { id, subject } = await s.newPerson({}, [{ service: s.wishlist.id }, { service: s.recipes.id }]);
     const joined = await s.get('person', id);
     await s.remove(id);
     await s.owner('allowService', { person: id, service: s.recipes.id });
-    assert.deepEqual(await s.get('person', id), joined);
+    assert.deepEqual(await s.get('person', id), { ...joined, version: joined.version + 2 });
     assert.deepEqual(await s.accessesOf(id), [[s.recipes.id, 'MEMBER']]);
-    const memberships = await s.all('memberships', { person: id });
-    assert.deepEqual(memberships.map((item) => item.tenancyGroup), [s.tenancyGroup.id]);
-    assert.equal(worked(await s.resolve({ subject, audience: RECIPES })).signIn.userId, id);
+    const { signIn } = worked(await s.resolve({ subject, audience: RECIPES }));
+    const own = await s.get('tenancyGroup', joined.ownTenancyGroup);
+    assert.deepEqual([signIn.userId, signIn.defaultTenantId, signIn.tenancyGroups.length], [joined.userId, own.tenantId, 1]);
     assert.equal(refusal(await s.resolve({ subject })), 'InviteNeeded');
   });
 
@@ -304,25 +267,27 @@ describe('a role in a service', () => {
     const { id, subject } = await s.newPerson({}, [{ service: s.wishlist.id, role: 'ADMIN' }, { service: s.recipes.id, role: 'ADMIN' }]);
     const [access] = await s.all('serviceAccesses', { person: id, service: s.wishlist.id });
     for (const role of ['MEMBER', 'MEMBER']) {
-      assert.deepEqual((await s.owner('changeServiceRole', { id: access.id, role })).serviceAccess, { ...access, role });
+      const { serviceAccess } = await s.edit('changeServiceRole', { id: access.id, role });
+      assert.deepEqual(serviceAccess, { ...access, version: access.version + 1, role, standing: 'member' });
     }
     assert.equal(worked(await s.resolve({ subject })).signIn.role, 'MEMBER');
     assert.equal(worked(await s.resolve({ subject, audience: RECIPES })).signIn.role, 'ADMIN');
-    await s.owner('changeServiceRole', { id: access.id, role: 'ADMIN' });
+    await s.edit('changeServiceRole', { id: access.id, role: 'ADMIN' });
     assert.equal(worked(await s.resolve({ subject })).signIn.role, 'ADMIN');
   });
 
   it('refuses an unknown access and a role there isn\'t', async () => {
     const { id } = await s.newPerson();
     const [access] = await s.all('serviceAccesses', { person: id });
-    assert.equal(refusal(await membership.call('owner', 'changeServiceRole', { id: newId(), role: 'ADMIN' })), 'NotFound');
-    assert.equal((await membership.call('owner', 'changeServiceRole', { id: access.id, role: 'OWNER' })).code, BAD_INPUT);
+    assert.equal(refusal(await s.tryEdit('changeServiceRole', { id: newId(), role: 'ADMIN' })), 'NotFound');
+    assert.equal((await s.tryEdit('changeServiceRole', { id: access.id, role: 'OWNER' })).code, BAD_INPUT);
   });
 });
 
 describe('removing a person\'s access to a service', () => {
-  it('ends that service and leaves the others, and their place in the group also after the last', async () => {
+  it('ends that service and leaves the others, and their own tenancy group also after the last', async () => {
     const { id, subject } = await s.newPerson({}, [{ service: s.wishlist.id }, { service: s.recipes.id }]);
+    const before = await s.get('person', id);
     const end = async (service: string) => {
       const [access] = await s.all('serviceAccesses', { person: id, service });
       assert.deepEqual(await s.owner('removeServiceAccess', { id: access.id }), { id: access.id, errors: [] });
@@ -334,22 +299,24 @@ describe('removing a person\'s access to a service', () => {
     worked(await s.resolve({ subject, audience: RECIPES }));
     await end(s.recipes.id);
     assert.equal(refusal(await s.resolve({ subject, audience: RECIPES })), 'InviteNeeded');
-    assert.equal((await s.get('person', id)).defaultTenancyGroup, s.tenancyGroup.id);
-    assert.equal((await s.all('memberships', { person: id })).length, 1);
+    assert.deepEqual(await s.get('person', id), before);
   });
 });
 
 // @spec(entities.person.rules.removal-ends-waiting)
 describe('removing a person', () => {
-  it('takes them out of the group and every service, and keeps the account and how it signs in', async () => {
+  it('takes them out of every service and other people\'s groups, and keeps the account and how it signs in', async () => {
     const { id, subject } = await s.newPerson({}, [{ service: s.wishlist.id }, { service: s.recipes.id }]);
+    await s.putIn(id, (await s.newPerson()).group);
+    await s.giveRole(id, s.role.COOK, s.recipes.id);
     const before = await s.get('person', id);
     const [methods, addresses] = [await s.methodsOf(id), await s.addressesOf(id)];
     const answer = await s.remove(id);
-    assert.deepEqual(answer, { person: { ...before, defaultTenancyGroup: null }, errors: [] });
+    assert.deepEqual(answer, { person: { ...before, version: before.version + 1, status: 'REMOVED' }, errors: [] });
     assert.deepEqual(await s.get('person', id), answer.person);
     assert.ok((await s.all('people')).some((person) => person.id === id));
     assert.deepEqual(await s.all('memberships', { person: id }), []);
+    assert.deepEqual(await s.all('givenRoles', { person: id }), []);
     assert.deepEqual(await s.accessesOf(id), []);
     assert.deepEqual([await s.methodsOf(id), await s.addressesOf(id)], [methods, addresses]);
     for (const audience of [WISHLIST, RECIPES]) {
@@ -375,6 +342,28 @@ describe('removing a person', () => {
     assert.equal(await s.accountCodeStatus(theirs.accountCode.id), 'WAITING');
     assert.equal(await s.inviteStatus(invited.invite.id), 'WAITING');
     assert.equal(refusal(await s.useCode({ subject: newSubject() }, mine.code)), 'CodeRefused');
+  });
+
+  it('withdraws invites that name their tenancy group, also when they were removed already', async () => {
+    const [one, two] = [await s.newPerson(), await s.newPerson()];
+    const invite = async (tenancyGroup: string) => [
+      await s.awaitAddress(newAddress(), s.toWishlist, tenancyGroup), (await s.makeCode(s.toWishlist, undefined, tenancyGroup)).invite,
+    ];
+    const theirs = await invite(two.group);
+    for (let time = 0; time < 2; time++) {
+      const naming = await invite(one.group);
+      await s.remove(one.id);
+      for (const { id } of naming) assert.equal(await s.inviteStatus(id), 'WITHDRAWN');
+    }
+    for (const { id } of theirs) assert.equal(await s.inviteStatus(id), 'WAITING');
+  });
+
+  it('leaves whom the owner put in their tenancy group, who read on', async () => {
+    const [one, two] = [await s.newPerson(), await s.newPerson()];
+    const joined = await s.putIn(two.id, one.group);
+    await s.remove(one.id);
+    assert.deepEqual(await s.get('membership', joined.id), joined);
+    assert.equal(worked(await s.resolve({ subject: two.subject })).signIn.tenancyGroups.length, 2);
   });
 
   it('leaves an invite that waits for an address the owner let go of from them', async () => {
@@ -409,7 +398,7 @@ describe('who invited a person', () => {
     const address = newAddress();
     await s.awaitAddress(address, s.toRecipes);
     worked(await s.resolve({ subject, address }));
-    await s.owner('renamePerson', { id, name: 'Rook' });
+    await s.edit('renamePerson', { id, name: 'Rook' });
     await s.remove(id);
     worked(await s.useCode({ subject }, (await s.makeCode()).code));
     assert.deepEqual(await invitation(), first);
@@ -422,5 +411,36 @@ describe('a call that is not well formed', () => {
     assert.equal((await membership.call('owner', 'renamePerson', { id: newId() })).code, BAD_INPUT);
     const { providerVouches: _, ...signIn } = signInArguments({ subject: newSubject() });
     assert.equal((await membership.call('action', 'resolveSignIn', signIn)).code, BAD_INPUT);
+  });
+});
+
+describe('an edit', () => {
+  it('is refused when it was based on an earlier version, and when it says none', async () => {
+    const { id, group } = await s.newPerson();
+    const access = await s.accessTo(id);
+    const [person, own] = [await s.get('person', id), await s.get('tenancyGroup', group)];
+    const edits = [
+      ['renamePerson', person, { name: 'Ann' }], ['changeUserId', person, { userId: newId() }], ['renameTenancyGroup', own, { name: 'Ann' }],
+      ['changeTenantId', own, { tenantId: newId() }], ['changeServiceRole', access, { role: 'ADMIN' }],
+      ['changeDefaultTenancyGroup', access, { tenancyGroup: group }],
+    ] as const;
+    const before = await s.everything();
+    for (const [operation, record, change] of edits) {
+      const args = { id: record.id, ...change };
+      assert.equal(await membership.editRefusal(operation, { ...args, expectedVersion: record.version + 1 }), 'CONFLICT', operation);
+      assert.equal((await membership.call('owner', operation, args)).code, BAD_INPUT, operation);
+    }
+    assert.deepEqual(await s.everything(), before);
+  });
+
+  it('of what somebody else has since changed is refused, whichever operation changed it', async () => {
+    const [one, two] = [await s.newPerson(), await s.newPerson()];
+    const access = await s.accessTo(one.id);
+    await s.putIn(one.id, two.group);
+    assert.equal(await membership.editRefusal('changeServiceRole', { id: access.id, role: 'ADMIN', expectedVersion: access.version }), 'CONFLICT');
+    const person = await s.get('person', one.id);
+    await s.remove(one.id);
+    assert.equal(await membership.editRefusal('renamePerson', { id: one.id, name: 'Ann', expectedVersion: person.version }), 'CONFLICT');
+    assert.equal(await membership.editRefusal('renamePerson', { id: one.id, name: 'Ann', expectedVersion: person.version + 1 }), undefined);
   });
 });

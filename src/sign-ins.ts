@@ -3,7 +3,7 @@ import { newId, type Handler, type HandlerContext } from 'service-surfaces-host'
 import { codeHash } from './codes.ts';
 import { lockAddress, lockPerson, lockSignIn } from './locks.ts';
 import { holderOf, inviteWaitingFor, providerOf, refused, type Role, type Tx } from './records.ts';
-import { checkedAudience, checkedIssuer, checkedSubject, comparedAddress, requiredAddress } from './text-formats.ts';
+import { checkedAudience, checkedIssuer, checkedSubject, comparedAddress, groupName, nameFromTenantId, requiredAddress } from './text-formats.ts';
 
 /** The provider of an email address and a password, for which only a message of ours verifies the address. */
 const PASSWORD = 'auth0';
@@ -115,27 +115,38 @@ async function wasLetGoFrom(tx: Tx, personId: string, address: string): Promise<
   return letGo !== undefined;
 }
 
-/** The person's role in the service signed in to, or undefined when they may not use it. */
-async function roleAt({ tx, serviceId }: Attempt, personId: string): Promise<Role | undefined> {
-  if (serviceId === undefined) return undefined;
-  const [access] = await tx<{ role: Role }[]>`
-    select role from service_access where person_id = ${personId} and service_id = ${serviceId}`;
-  return access?.role;
+/** Whether a person may use the service signed in to. */
+async function mayUse({ tx, serviceId }: Attempt, personId: string): Promise<boolean> {
+  if (serviceId === undefined) return false;
+  return (await tx`select id from service_access where person_id = ${personId} and service_id = ${serviceId}`).length > 0;
 }
 
 /**
- * The tenancy groups a person works in through one service, and the default
- * among them. This is the one place that decides it. Today it is the group
- * there is, whichever service is asked about.
+ * Who a person is in one service, or undefined when they may not use it. This
+ * is the one place that says so. One statement, so that all of it is as it was
+ * at one moment.
+ *
+ * @spec(sign-in-answer:value-types.sign-in)
  */
-async function groupsFor(tx: Tx, personId: string, _serviceId: string) {
-  const groups = await tx<{ tenancyGroupId: string; name: string; isDefault: boolean }[]>`
-    select g.id as "tenancyGroupId", g.name, g.id = p.default_tenancy_group_id as "isDefault"
-    from membership m
-    join tenancy_group g on g.id = m.tenancy_group_id
-    join person p on p.id = m.person_id
-    where m.person_id = ${personId} order by m.position`;
-  return { groups, defaultId: groups.find((group) => group.isDefault)?.tenancyGroupId };
+async function signInOf(tx: Tx, personId: string, serviceId: string) {
+  const [signIn] = await tx<object[]>`
+    select p.user_id as "userId", a.role,
+      array(
+        select r.name from given_role g join service_role r on r.id = g.role_id
+        where g.person_id = a.person_id and g.service_id = a.service_id order by r.name collate "C"
+      ) as "otherRoles",
+      coalesce(works_in.service_tenant_id, own.service_tenant_id) as "defaultTenantId",
+      jsonb_build_array(jsonb_build_object('tenantId', own.service_tenant_id, 'name', own.name)) || coalesce((
+        select jsonb_agg(jsonb_build_object('tenantId', g.service_tenant_id, 'name', g.name) order by m.position)
+        from membership m join tenancy_group g on g.id = m.tenancy_group_id
+        where m.person_id = a.person_id and m.service_id = a.service_id
+      ), '[]') as "tenancyGroups"
+    from service_access a
+    join person p on p.id = a.person_id
+    join tenancy_group own on own.person_id = a.person_id
+    left join tenancy_group works_in on works_in.id = a.works_in_group_id
+    where a.person_id = ${personId} and a.service_id = ${serviceId}`;
+  return signIn;
 }
 
 /**
@@ -172,16 +183,10 @@ async function settleAddress({ tx, tenantId, address, isVerified }: Attempt, met
 async function answer(attempt: Attempt) {
   const { tx, serviceId, method, address, isVerified } = attempt;
   if (serviceId === undefined || method?.status !== 'ACTIVE') return undefined;
-  const { personId } = method;
-  const role = await roleAt(attempt, personId);
-  if (role === undefined) return undefined;
-  const { groups, defaultId } = await groupsFor(tx, personId, serviceId);
-  if (defaultId === undefined) return undefined;
+  const signIn = await signInOf(tx, method.personId, serviceId);
+  if (signIn === undefined) return undefined;
   await settleAddress(attempt, method);
-  return {
-    signIn: { userId: personId, role, defaultTenancyGroupId: defaultId, tenancyGroups: groups },
-    addressUnverified: address !== undefined && !isVerified,
-  };
+  return { signIn, addressUnverified: address !== undefined && !isVerified };
 }
 
 /**
@@ -197,29 +202,78 @@ async function addMethod(attempt: Attempt, personId: string): Promise<void> {
   attempt.method = { id, personId, status: 'ACTIVE' };
 }
 
-/** Lets a person use a service. One they may use already is left as it is, with its role. */
-export async function openService(tx: Tx, tenantId: string, personId: string, serviceId: string, role: Role): Promise<void> {
-  // @spec(entities.service-access.identity)
-  await tx`
-    insert into service_access (tenant_id, id, person_id, service_id, role)
-    values (${tenantId}, ${newId()}, ${personId}, ${serviceId}, ${role})
-    on conflict (tenant_id, person_id, service_id) do nothing`;
+/** What a person gets in a service that they are let into. */
+export interface NewAccess {
+  serviceId: string;
+  role: Role;
+  /** Left out: none. */
+  otherRoleIds?: string[];
+  /** Somebody's tenancy group, which they then work in. Their own makes no difference. */
+  tenancyGroupId?: string | null;
 }
 
 /**
- * Puts a person in the tenancy group, which is then their default.
+ * Lets a person use a service. One they may use already is left as it is.
  *
- * @spec(entities.person.rules.in-the-group)
+ * @spec(entities.invite.rules.gives-only-new-services)
  */
-export async function joinGroup(tx: Tx, tenantId: string, personId: string, tenancyGroupId: string): Promise<void> {
-  // @spec(entities.membership.identity)
+export async function openService(tx: Tx, tenantId: string, personId: string, access: NewAccess): Promise<void> {
+  const { serviceId, role, otherRoleIds = [], tenancyGroupId = null } = access;
+  // @spec(entities.service-access.identity)
+  const [opened] = await tx<{ id: string }[]>`
+    insert into service_access (tenant_id, id, person_id, service_id, role)
+    values (${tenantId}, ${newId()}, ${personId}, ${serviceId}, ${role})
+    on conflict (tenant_id, person_id, service_id) do nothing returning id`;
+  if (opened === undefined) return;
+  for (const roleId of otherRoleIds) await insertGivenRole(tx, tenantId, { personId, serviceId, roleId });
+  // @spec(entities.membership.rules.never-their-own)
+  const [others] = await tx`select id from tenancy_group where id = ${tenancyGroupId} and person_id <> ${personId}`;
+  if (tenancyGroupId === null || others === undefined) return;
+  await insertMembership(tx, tenantId, { personId, serviceId, tenancyGroupId });
+  // @spec(entities.service-access.rules.works-where-they-are)
+  await tx`update service_access set works_in_group_id = ${tenancyGroupId} where id = ${opened.id}`;
+}
+
+/** Gives a person another role in a service they may use. One they have already is left as it is. */
+export async function insertGivenRole(
+  tx: Tx,
+  tenantId: string,
+  { personId, serviceId, roleId }: { personId: string; serviceId: string; roleId: string },
+): Promise<void> {
+  // @spec(entities.given-role.identity)
   await tx`
-    insert into membership (tenant_id, id, person_id, tenancy_group_id)
-    values (${tenantId}, ${newId()}, ${personId}, ${tenancyGroupId})
-    on conflict (tenant_id, person_id, tenancy_group_id) do nothing`;
+    insert into given_role (tenant_id, id, person_id, service_id, role_id)
+    values (${tenantId}, ${newId()}, ${personId}, ${serviceId}, ${roleId})
+    on conflict (tenant_id, person_id, role_id) do nothing`;
+}
+
+/** Puts a person in somebody else's tenancy group for a service they may use, and gives the ID of their place in it. */
+export async function insertMembership(
+  tx: Tx,
+  tenantId: string,
+  { personId, serviceId, tenancyGroupId }: { personId: string; serviceId: string; tenancyGroupId: string },
+): Promise<string> {
+  const id = newId();
   await tx`
-    update person set default_tenancy_group_id = ${tenancyGroupId}
-    where id = ${personId} and default_tenancy_group_id is null`;
+    insert into membership (tenant_id, id, person_id, tenancy_group_id, service_id)
+    values (${tenantId}, ${id}, ${personId}, ${tenancyGroupId}, ${serviceId})`;
+  return id;
+}
+
+/**
+ * Makes a person and their own tenancy group.
+ *
+ * @spec(entities.tenancy-group.rules.made-with-its-person)
+ * @spec(entities.tenancy-group.rules.first-name)
+ */
+async function makePerson(tx: Tx, tenantId: string, { personId, name, inviteId }: { personId: string; name: string; inviteId: string }) {
+  // @spec(entities.person.rules.invitation-kept)
+  await tx`
+    insert into person (tenant_id, id, user_id, name, invite_id) values (${tenantId}, ${personId}, ${newId()}, ${name}, ${inviteId})`;
+  const groupTenantId = newId();
+  await tx`
+    insert into tenancy_group (tenant_id, id, person_id, service_tenant_id, name)
+    values (${tenantId}, ${newId()}, ${personId}, ${groupTenantId}, ${groupName(name) ?? nameFromTenantId(groupTenantId)})`;
 }
 
 /** Whether an invite opens the service signed in to. */
@@ -236,23 +290,23 @@ async function opensService({ tx, serviceId }: Attempt, inviteId: string): Promi
  */
 async function useInvite(attempt: Attempt, inviteId: string): Promise<boolean> {
   const { tx, tenantId, method } = attempt;
-  const [used] = await tx<{ intendedFor: string; tenancyGroupId: string; personId: string }[]>`
-    update invite set status = 'USED', used_at = now(),
-      used_by_person_id = coalesce(${method?.personId ?? null}::uuid, new_person_id, ${newId()})
+  const personId = method?.personId ?? newId();
+  const [used] = await tx<{ intendedFor: string; tenancyGroupId: string | null }[]>`
+    update invite set status = 'USED', used_at = now(), used_by_person_id = ${personId}
     where id = ${inviteId} and status = 'WAITING' and lapses_at > now()
-    returning intended_for as "intendedFor", tenancy_group_id as "tenancyGroupId", used_by_person_id as "personId"`;
+    returning intended_for as "intendedFor", tenancy_group_id as "tenancyGroupId"`;
   if (used === undefined) return false;
-  const { personId } = used;
   if (method === undefined) {
-    // @spec(entities.person.rules.invitation-kept)
-    // @spec(entities.person.rules.own-id)
-    await tx`insert into person (tenant_id, id, name, invite_id) values (${tenantId}, ${personId}, ${used.intendedFor}, ${inviteId})`;
+    await makePerson(tx, tenantId, { personId, name: used.intendedFor, inviteId });
     await addMethod(attempt, personId);
+  } else {
+    // @spec(entities.person.lifecycles.status.transitions.return-by-code)
+    await tx`update person set status = 'LET_IN' where id = ${personId} and status = 'REMOVED'`;
   }
-  await joinGroup(tx, tenantId, personId, used.tenancyGroupId);
-  const opened = await tx<{ serviceId: string; role: Role }[]>`
-    select service_id as "serviceId", role from invited_service where invite_id = ${inviteId} order by position`;
-  for (const { serviceId, role } of opened) await openService(tx, tenantId, personId, serviceId, role);
+  const opened = await tx<{ serviceId: string; role: Role; otherRoleIds: string[] }[]>`
+    select service_id as "serviceId", role, other_role_ids as "otherRoleIds" from invited_service
+    where invite_id = ${inviteId} order by position`;
+  for (const service of opened) await openService(tx, tenantId, personId, { ...service, tenancyGroupId: used.tenancyGroupId });
   return true;
 }
 
@@ -263,7 +317,7 @@ async function usableAddressInvite({ tx, address, isVouchedByGoogle, method }: A
   if (method !== undefined) {
     if (method.status === 'ENDED') return undefined;
     // @spec(entities.invite.rules.readmits-nobody)
-    const [letIn] = await tx`select id from membership where person_id = ${method.personId}`;
+    const [letIn] = await tx`select id from person where id = ${method.personId} and status = 'LET_IN'`;
     if (letIn === undefined) return undefined;
     // @spec(entities.invite.rules.not-for-last-holder)
     if (await wasLetGoFrom(tx, method.personId, address)) return undefined;
@@ -279,7 +333,7 @@ async function resolve(attempt: Attempt) {
   const { method } = attempt;
   const invite = await usableAddressInvite(attempt);
   if (invite !== undefined) {
-    const getsIn = (await opensService(attempt, invite)) || (method !== undefined && (await roleAt(attempt, method.personId)) !== undefined);
+    const getsIn = (await opensService(attempt, invite)) || (method !== undefined && (await mayUse(attempt, method.personId)));
     if (getsIn) await useInvite(attempt, invite);
   }
   return answer(attempt);
@@ -296,6 +350,8 @@ async function useInviteCode(attempt: Attempt, hash: Buffer): Promise<boolean> {
   // @spec(entities.invite.rules.address-ends-waiting)
   const byAddress = await usableAddressInvite(attempt);
   if (byAddress !== undefined) await useInvite(attempt, byAddress);
+  // Otherwise the code ends the waiting of an invite for this address, so that one is locked before the code, as locks.ts has it.
+  else if (address !== undefined) await tx`select id from invite where way_in = 'ADDRESS' and intended_for = ${address} and status = 'WAITING' for update`;
   return useInvite(attempt, code.id);
 }
 
@@ -356,12 +412,15 @@ export const recordVerifiedAddress: Handler<Pick<SignInArgs, 'issuer' | 'subject
   const subject = checkedSubject(args.subject);
   const address = requiredAddress(args.address);
   await lockAddress(tx, address);
-  await tx`
+  const [recorded] = await tx`
     insert into address_verification (tenant_id, id, issuer, subject, address)
     values (${caller.tenantId}, ${newId()}, ${issuer}, ${subject}, ${address})
-    on conflict (tenant_id, text_hash(issuer), text_hash(subject), address) do nothing`;
+    on conflict (tenant_id, text_hash(issuer), text_hash(subject), address) do nothing returning id`;
   const [addressVerification] = await tx`
     select id, issuer, subject, address, created_at as "verifiedAt" from address_verification
     where issuer = ${issuer} and subject = ${subject} and address = ${address}`;
+  if (recorded === undefined) {
+    return refused('AddressAlreadyVerified', 'The address was recorded for this sign-in before.', { addressVerification });
+  }
   return { addressVerification };
 };

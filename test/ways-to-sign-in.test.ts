@@ -102,7 +102,7 @@ describe('taking a way to sign in off', () => {
     assert.deepEqual(answer, { signInMethod: { ...google, status: 'ENDED' }, errors: [] });
     assert.deepEqual(await s.methodsOf(id), [answer.signInMethod, other]);
     assert.ok((await s.addressesOf(id)).some(([each, status]) => each === address && status === 'HELD'));
-    assert.equal(worked(await s.resolve(discord)).signIn.userId, id);
+    assert.equal(await s.personWith(worked(await s.resolve(discord)).signIn.userId), id);
   });
 
   it('lets nobody in with it any more, and nothing changes when it is tried', async () => {
@@ -149,7 +149,7 @@ describe('taking a way to sign in off', () => {
     const { id, subject } = await s.newPerson();
     await s.remove(id);
     await s.letIn(id);
-    assert.equal(worked(await s.resolve({ subject })).signIn.userId, id);
+    assert.equal(await s.personWith(worked(await s.resolve({ subject })).signIn.userId), id);
     await s.addWay(id);
     const [first] = await s.methodsOf(id);
     await s.owner('endSignInMethod', { id: first.id });
@@ -181,10 +181,10 @@ describe('letting go of an address', () => {
 
     // Somebody else can get in with it, and the old account stays nobody else's.
     await s.awaitAddress(address);
-    const other = worked(await s.resolve({ subject: newSubject(), address })).signIn.userId;
+    const other = await s.personWith(worked(await s.resolve({ subject: newSubject(), address })).signIn.userId);
     assert.notEqual(other, id);
     worked(await s.useCode({ subject }, (await s.makeCode()).code));
-    assert.equal(worked(await s.resolve({ subject })).signIn.userId, id);
+    assert.equal(await s.personWith(worked(await s.resolve({ subject })).signIn.userId), id);
     assert.deepEqual(await s.addressesOf(other), [[address, 'HELD']]);
   });
 
@@ -224,7 +224,7 @@ describe('letting go of an address', () => {
     await s.letGo(id, address);
     const other = await s.newPerson({ address });
     await s.letIn(id);
-    assert.equal(worked(await s.resolve({ subject, address })).signIn.userId, id);
+    assert.equal(await s.personWith(worked(await s.resolve({ subject, address })).signIn.userId), id);
     assert.deepEqual(await s.addressesOf(id), [[address, 'LET_GO']]);
     assert.deepEqual(await s.addressesOf(other.id), [[address, 'HELD']]);
   });
@@ -239,7 +239,9 @@ describe('recording a verified address', () => {
     const first = await s.verify(subject, address.toUpperCase());
     assert.deepEqual(first, { id: first.id, issuer: ISSUER, subject, address, verifiedAt: first.verifiedAt });
     assertNow(first.verifiedAt);
-    assert.deepEqual(await s.verify(subject, address), first);
+    const again = await record({ issuer: ISSUER, subject, address });
+    assert.equal(refusal(again), 'AddressAlreadyVerified');
+    assert.deepEqual(again.error.addressVerification, first);
   });
 
   it('holds for that sign-in and that address alone', async () => {

@@ -6,8 +6,8 @@ import { handlers } from './handlers.ts';
 const specFile = (path: string) => readFileSync(new URL(`../spec/${path}`, import.meta.url), 'utf8');
 
 const ENTITIES = [
-  'tenancy-group', 'person', 'person-address', 'address-verification', 'sign-in-method', 'membership', 'service', 'service-access', 'invite',
-  'invited-service', 'account-code',
+  'tenancy-group', 'person', 'person-address', 'address-verification', 'sign-in-method', 'membership', 'service', 'service-role',
+  'service-access', 'given-role', 'invite', 'invited-service', 'account-code',
 ];
 
 /** The membership service, ready for `startService`. Importing it starts nothing. */

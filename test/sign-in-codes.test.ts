@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { startMembership, type Answer, type RunningMembership } from './support/membership.ts';
 import { testServer } from './support/postgres-server.ts';
 import {
-  assertNow, newAddress, newId, newSubject, RECIPES, refusal, setUp, WISHLIST, worked, type Scenario, type SignInArguments,
+  assertNow, newAddress, newSubject, RECIPES, refusal, setUp, WISHLIST, worked, type Scenario, type SignInArguments,
 } from './support/scenario.ts';
 
 let membership: RunningMembership;
@@ -17,7 +17,8 @@ after(() => membership.close());
 
 const UNKNOWN = 'https://unknown.example.org/mcp';
 const gotIn = async (signIn: SignInArguments, code: string) => worked(await s.useCode(signIn, code));
-const userId = async (signIn: SignInArguments, code: string) => (await gotIn(signIn, code)).signIn.userId as string;
+/** Which person it is. */
+const whoIs = async (signIn: SignInArguments, code: string) => s.personWith((await gotIn(signIn, code)).signIn.userId);
 const refused = async (signIn: SignInArguments, code: string) => {
   const answer = await s.useCode(signIn, code);
   assert.equal(refusal(answer), 'CodeRefused', JSON.stringify(answer));
@@ -32,15 +33,16 @@ const formerHolder = async ({ letBackIn = true, services = s.toRecipes } = {}) =
 };
 
 describe('an invite code typed by a new sign-in', () => {
-  it('makes a new person in the group and the services it opens, and is then used', async () => {
+  it('makes a new person with a tenancy group of their own, in the services it opens, and is then used', async () => {
     const subject = newSubject('oauth2|discord');
     const { code, invite } = await s.makeCode([{ service: s.wishlist.id, role: 'ADMIN' }, { service: s.recipes.id }], 'Rook from work');
     const answer = await gotIn({ subject }, code);
-    const { userId: id } = answer.signIn;
+    const { userId, defaultTenantId } = answer.signIn;
+    const id = await s.personWith(userId);
     assert.deepEqual(answer, {
       signIn: {
-        userId: id, role: 'ADMIN', defaultTenancyGroupId: s.tenancyGroup.id,
-        tenancyGroups: [{ tenancyGroupId: s.tenancyGroup.id, name: 'Home' }],
+        userId, role: 'ADMIN', otherRoles: [], defaultTenantId,
+        tenancyGroups: [{ tenantId: defaultTenantId, name: 'Rook from work' }],
       },
       addressUnverified: false,
       errors: [],
@@ -178,7 +180,7 @@ describe('a code typed by a sign-in that gets in without it', () => {
     const [address, subject] = [newAddress(), newSubject()];
     const awaited = await s.awaitAddress(address);
     const invited = await s.makeCode();
-    const id = await userId({ subject, address }, invited.code);
+    const id = await whoIs({ subject, address }, invited.code);
     assert.equal((await s.get('person', id)).invite, awaited.id);
     assert.equal(await s.inviteStatus(invited.invite.id), 'WAITING');
   });
@@ -190,7 +192,7 @@ describe('an invite code typed by someone who has an account', () => {
     const { code, invite } = await s.makeCode([{ service: s.recipes.id, role: 'ADMIN' }, { service: s.wishlist.id, role: 'ADMIN' }]);
     const people = await s.all('people');
     const { signIn } = await gotIn({ subject, audience: RECIPES }, code);
-    assert.deepEqual([signIn.userId, signIn.role, signIn.tenancyGroups.length], [id, 'ADMIN', 1]);
+    assert.deepEqual([await s.personWith(signIn.userId), signIn.role, signIn.tenancyGroups.length], [id, 'ADMIN', 1]);
     assert.deepEqual(await s.accessesOf(id), [[s.wishlist.id, 'MEMBER'], [s.recipes.id, 'ADMIN']].sort());
     assert.equal((await s.get('invite', invite.id)).usedBy, id);
     assert.equal((await s.get('person', id)).invite, first.id);
@@ -203,7 +205,7 @@ describe('an invite code typed by someone who has an account', () => {
       const { id, subject, address } = await s.newPerson();
       const { code } = await s.makeCode(s.toRecipes);
       const answer = await gotIn({ subject, audience: RECIPES, ...rest }, code);
-      assert.deepEqual([answer.signIn.userId, answer.addressUnverified], [id, rest.providerVouches === false]);
+      assert.deepEqual([await s.personWith(answer.signIn.userId), answer.addressUnverified], [id, rest.providerVouches === false]);
       assert.deepEqual(await s.addressesOf(id), [[address, 'HELD']]);
     }
     assert.deepEqual(await s.addressesOf(taken.id), [[taken.address, 'HELD']]);
@@ -230,10 +232,9 @@ describe('an invite code typed by someone who has an account', () => {
       await s.remove(id);
       const { code, invite } = await s.makeCode(s.toRecipes);
       const answer = await gotIn({ subject, audience: RECIPES, ...rest }, code);
-      assert.deepEqual([answer.signIn.userId, answer.addressUnverified], [id, rest.providerVouches === false], JSON.stringify(rest));
-      assert.deepEqual(await s.get('person', id), joined);
+      assert.deepEqual([await s.personWith(answer.signIn.userId), answer.addressUnverified], [id, rest.providerVouches === false], JSON.stringify(rest));
+      assert.deepEqual(await s.get('person', id), { ...joined, version: joined.version + 2 });
       assert.deepEqual(await s.accessesOf(id), [[s.recipes.id, 'MEMBER']]);
-      assert.equal((await s.all('memberships', { person: id })).length, 1);
       assert.equal((await s.get('invite', invite.id)).usedBy, id);
     }
   });
@@ -253,10 +254,10 @@ describe('an invite code typed by someone who has an account', () => {
 // @spec(entities.invite.rules.address-ends-waiting)
 describe('an invite code, with an invite waiting for the sign-in\'s address', () => {
   it('uses both for a new sign-in: the person is the one the address invite makes', async () => {
-    const [address, subject, personId] = [newAddress(), newSubject(), newId()];
-    const awaited = await s.awaitAddress(address, [{ service: s.recipes.id, role: 'ADMIN' }], personId);
+    const [address, subject] = [newAddress(), newSubject()];
+    const awaited = await s.awaitAddress(address, [{ service: s.recipes.id, role: 'ADMIN' }]);
     const { code, invite } = await s.makeCode([{ service: s.wishlist.id }, { service: s.recipes.id }]);
-    assert.equal(await userId({ subject, address }, code), personId);
+    const personId = await whoIs({ subject, address }, code);
     const person = await s.get('person', personId);
     assert.deepEqual([person.name, person.invite], [address, awaited.id]);
     for (const id of [awaited.id, invite.id]) assert.equal((await s.get('invite', id)).usedBy, personId);
@@ -270,7 +271,7 @@ describe('an invite code, with an invite waiting for the sign-in\'s address', ()
     const address = newAddress();
     const awaited = await s.awaitAddress(address, s.toRecipes);
     const { code, invite } = await s.makeCode();
-    assert.equal(await userId({ subject, address }, code), id);
+    assert.equal(await whoIs({ subject, address }, code), id);
     for (const each of [awaited.id, invite.id]) assert.equal((await s.get('invite', each)).usedBy, id);
     assert.deepEqual(await s.accessesOf(id), [[s.wishlist.id, 'MEMBER'], [s.recipes.id, 'MEMBER']].sort());
   });
@@ -281,7 +282,7 @@ describe('an invite code, with an invite waiting for the sign-in\'s address', ()
       const awaited = await s.awaitAddress(address, s.toRecipes);
       await s.verify(subject, address);
       const { code, invite } = await s.makeCode();
-      const id = await userId({ subject, address, providerVouches }, code);
+      const id = await whoIs({ subject, address, providerVouches }, code);
       assert.equal(await s.inviteStatus(awaited.id), 'WITHDRAWN');
       assert.equal((await s.get('person', id)).invite, invite.id);
       assert.deepEqual(await s.accessesOf(id), [[s.wishlist.id, 'MEMBER']]);
@@ -294,7 +295,7 @@ describe('an invite code, with an invite waiting for the sign-in\'s address', ()
     await s.remove(id);
     const address = newAddress();
     const awaited = await s.awaitAddress(address, s.toRecipes);
-    assert.equal(await userId({ subject, address }, (await s.makeCode()).code), id);
+    assert.equal(await whoIs({ subject, address }, (await s.makeCode()).code), id);
     assert.equal(await s.inviteStatus(awaited.id), 'WITHDRAWN');
     assert.deepEqual(await s.accessesOf(id), [[s.wishlist.id, 'MEMBER']]);
   });
@@ -306,7 +307,7 @@ describe('an invite code, with an invite waiting for the sign-in\'s address', ()
         const [access] = await s.all('serviceAccesses', { person: id });
         await s.owner('removeServiceAccess', { id: access.id });
       }
-      assert.equal(await userId({ subject, address }, (await s.makeCode()).code), id);
+      assert.equal(await whoIs({ subject, address }, (await s.makeCode()).code), id);
       assert.equal(await s.inviteStatus(awaited.id), 'WAITING');
       assert.deepEqual(await s.addressesOf(id), [[address, 'LET_GO']]);
     }
@@ -322,7 +323,7 @@ describe('an account code typed by a new sign-in', () => {
     const [accesses, person] = [await s.accessesOf(id), await s.get('person', id)];
     const [subject, next] = [newSubject('oauth2|discord'), newAddress()];
     const answer = await gotIn({ subject, address: next }, code);
-    assert.deepEqual([answer.signIn.userId, answer.signIn.role, answer.addressUnverified], [id, 'MEMBER', false]);
+    assert.deepEqual([await s.personWith(answer.signIn.userId), answer.signIn.role, answer.addressUnverified], [id, 'MEMBER', false]);
     assert.equal(await s.accountCodeStatus(accountCode.id), 'USED');
     assert.deepEqual([await s.accessesOf(id), await s.get('person', id)], [accesses, person]);
     assert.deepEqual((await s.methodsOf(id)).map((method) => method.provider), ['google-oauth2', 'oauth2|discord']);
@@ -355,7 +356,7 @@ describe('an account code typed by a new sign-in', () => {
     await refused({ subject }, code);
     assert.equal(await s.accountCodeStatus(accountCode.id), 'WAITING');
     await s.letIn(id);
-    assert.equal(await userId({ subject }, code), id);
+    assert.equal(await whoIs({ subject }, code), id);
   });
 
   it('never moves a sign-in that has an account', async () => {
@@ -383,7 +384,7 @@ describe('an account code typed by a new sign-in', () => {
     const [address, subject] = [newAddress(), newSubject()];
     await s.awaitAddress(address);
     const { code, accountCode } = await s.makeAccountCode(id);
-    assert.notEqual(await userId({ subject, address }, code), id);
+    assert.notEqual(await whoIs({ subject, address }, code), id);
     assert.equal(await s.accountCodeStatus(accountCode.id), 'WAITING');
   });
 

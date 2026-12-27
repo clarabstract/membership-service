@@ -1,7 +1,11 @@
 -- Every row is in the one "directory" tenant that this service's own callers
--- have, and tenant_id is that tenant everywhere. A tenancy_group_id is a
--- plain value here: the tenant ID that the other services use. The README
--- says more. `position` is where a row comes in the order rows were made.
+-- have, and tenant_id is that tenant everywhere. The tenant ID and the user ID
+-- that the other services use are plain values here: service_tenant_id of a
+-- tenancy group and user_id of a person. The README says more.
+--
+-- `position` is where a row comes in the order rows were made. `version` is
+-- counted up by the database with every change, and the command runner refuses
+-- an edit that was based on another one.
 
 -- An index entry holds at most 2704 bytes. An issuer and a subject can be 1500
 -- each, so the unique indexes below have the SHA-256 of each, one by one, and
@@ -9,21 +13,6 @@
 -- Immutable, though convert_to isn't marked so: UTF8 here never means anything else.
 create function text_hash(value text) returns bytea language sql immutable strict parallel safe
   return sha256(convert_to(value, 'UTF8'));
-
--- @spec(entities.tenancy-group)
-create table tenancy_group (
-  tenant_id uuid not null,
-  id uuid not null,
-  position bigint generated always as identity,
-  -- The whole format of a name is checked by the code that saves it.
-  name text not null check (char_length(name) between 1 and 64),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  primary key (tenant_id, id),
-  unique (tenant_id, position),
-  -- @spec(entities.tenancy-group.identity)
-  constraint tenancy_group_only_one unique (tenant_id)
-);
 
 -- @spec(entities.service)
 create table service (
@@ -40,6 +29,28 @@ create table service (
   constraint service_same_audience unique (tenant_id, audience)
 );
 
+-- @spec(entities.service-role)
+create table service_role (
+  tenant_id uuid not null,
+  id uuid not null,
+  position bigint generated always as identity,
+  service_id uuid not null,
+  -- @spec(entities.service-role.properties.name)
+  name text not null check (name ~ '^[A-Za-z][A-Za-z0-9_]{0,63}$' and name <> 'CHAT'),
+  -- Whether it was in the last list of roles the Action gave for the service.
+  -- @spec(entities.service-role.properties.declared)
+  declared boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (tenant_id, id),
+  unique (tenant_id, position),
+  -- @spec(entities.service-role.identity)
+  constraint service_role_same unique (tenant_id, service_id, name),
+  -- What given_role refers to, so that a role is given only in its own service.
+  unique (tenant_id, service_id, id),
+  foreign key (tenant_id, service_id) references service (tenant_id, id)
+);
+
 -- @spec(entities.invite)
 create table invite (
   tenant_id uuid not null,
@@ -54,16 +65,14 @@ create table invite (
   -- SHA-256 of the sorted IDs of the services it opens, which tells two codes for the same services.
   -- refuse_other_services holds it to the rows of invited_service.
   services_hash bytea not null check (octet_length(services_hash) = 32),
-  -- The group its person joins. As an invite is never deleted, this also keeps the group once one was made.
-  -- @spec(entities.invite.rules.group-first)
-  -- @spec(entities.tenancy-group.rules.removed-only-unused)
-  tenancy_group_id uuid not null,
-  -- The ID that the person it makes gets, when the owner chose one.
-  new_person_id uuid,
+  -- Somebody's tenancy group that its person is put in besides their own. Null when it names none.
+  -- @spec(entities.invite.properties.tenancy-group)
+  tenancy_group_id uuid,
   -- Whom it let in, and when. The person may be made in the same transaction, after this is written.
   used_by_person_id uuid,
   used_at timestamptz,
-  lapses_at timestamptz not null default now() + interval '30 days',
+  -- @spec(entities.invite.properties.lapses-at)
+  lapses_at timestamptz not null,
   -- A waiting row past lapses_at has lapsed too, whether or not this says so yet.
   -- @spec(entities.invite.lifecycles.status)
   -- @spec(entities.invite.lifecycles.status.transitions.lapse)
@@ -74,10 +83,8 @@ create table invite (
   unique (tenant_id, position),
   unique (tenant_id, code_hash),
   check ((way_in = 'CODE') = (code_hash is not null)),
-  check (way_in = 'ADDRESS' or new_person_id is null),
   check ((status = 'USED') = (used_by_person_id is not null)),
-  check ((status = 'USED') = (used_at is not null)),
-  foreign key (tenant_id, tenancy_group_id) references tenancy_group (tenant_id, id)
+  check ((status = 'USED') = (used_at is not null))
 );
 -- @spec(entities.invite.identity)
 create unique index invite_same_address on invite (tenant_id, intended_for)
@@ -85,8 +92,7 @@ create unique index invite_same_address on invite (tenant_id, intended_for)
 -- @spec(entities.invite.identity)
 create unique index invite_same_code on invite (tenant_id, intended_for, services_hash)
   where way_in = 'CODE' and status = 'WAITING';
--- @spec(entities.person.rules.own-id)
-create unique index invite_same_new_person on invite (tenant_id, new_person_id) where status = 'WAITING';
+create index invite_group on invite (tenant_id, tenancy_group_id);
 
 -- @spec(entities.invited-service)
 create table invited_service (
@@ -97,10 +103,16 @@ create table invited_service (
   service_id uuid not null,
   -- @spec(entities.invited-service.properties.role)
   role text not null default 'MEMBER' check (role in ('ADMIN', 'MEMBER')),
+  -- Rows of service_role. A list, because it is kept as it is from the start, like the rest of the row.
+  -- refuse_other_roles holds it to roles of this service.
+  -- @spec(entities.invited-service.definitions.other-roles)
+  other_role_ids uuid[] not null default '{}',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
   unique (tenant_id, position),
+  -- @spec(entities.invited-service.rules.roles-from-the-list)
+  check (role = 'MEMBER' or other_role_ids = '{}'),
   -- @spec(entities.invited-service.identity)
   constraint invited_service_same unique (tenant_id, invite_id, service_id),
   foreign key (tenant_id, invite_id) references invite (tenant_id, id),
@@ -113,19 +125,25 @@ create table person (
   tenant_id uuid not null,
   id uuid not null,
   position bigint generated always as identity,
+  version integer not null default 1,
+  -- What tokens and services know them by.
+  -- @spec(entities.person.properties.user-id)
+  user_id uuid not null,
   name text not null check (char_length(name) between 1 and 254),
-  -- Null exactly while they are removed.
-  default_tenancy_group_id uuid,
+  -- @spec(entities.person.lifecycles.status)
+  status text not null default 'LET_IN' check (status in ('LET_IN', 'REMOVED')),
   invite_id uuid not null,
   -- Null when the owner invited them directly, which is everyone while only the owner makes invites.
   -- @spec(entities.person.properties.invited-by-person)
   invited_by_person_id uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  -- @spec(entities.person.rules.own-id)
   primary key (tenant_id, id),
   unique (tenant_id, position),
-  unique (tenant_id, id, default_tenancy_group_id),
+  -- @spec(entities.person.rules.own-id)
+  constraint person_same_user_id unique (tenant_id, user_id),
+  -- What service_access refers to.
+  unique (tenant_id, id, status),
   foreign key (tenant_id, invite_id) references invite (tenant_id, id),
   foreign key (tenant_id, invited_by_person_id) references person (tenant_id, id)
 );
@@ -134,6 +152,36 @@ create index person_invited_by on person (tenant_id, invited_by_person_id);
 -- @spec(entities.invite)
 alter table invite add foreign key (tenant_id, used_by_person_id) references person (tenant_id, id)
   deferrable initially deferred;
+
+-- @spec(entities.tenancy-group)
+create table tenancy_group (
+  tenant_id uuid not null,
+  id uuid not null,
+  position bigint generated always as identity,
+  version integer not null default 1,
+  person_id uuid not null,
+  -- What tokens and services know it by. Never the tenant this service itself works in.
+  -- @spec(entities.tenancy-group.properties.tenant-id)
+  -- @spec(entities.tenancy-group.rules.chosen-id)
+  service_tenant_id uuid not null check (service_tenant_id <> tenant_id),
+  -- The whole format of a name is checked by the code that saves it.
+  name text not null check (char_length(name) between 1 and 40),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (tenant_id, id),
+  unique (tenant_id, position),
+  -- @spec(entities.tenancy-group.identity)
+  constraint tenancy_group_one_each unique (tenant_id, person_id),
+  -- @spec(entities.tenancy-group.rules.chosen-id)
+  constraint tenancy_group_same_tenant_id unique (tenant_id, service_tenant_id),
+  foreign key (tenant_id, person_id) references person (tenant_id, id)
+);
+-- With the one above, neither is there without the other. The two are made in one transaction.
+-- @spec(entities.tenancy-group.rules.made-with-its-person)
+alter table person add foreign key (tenant_id, id) references tenancy_group (tenant_id, person_id)
+  deferrable initially deferred;
+-- @spec(entities.invite.properties.tenancy-group)
+alter table invite add foreign key (tenant_id, tenancy_group_id) references tenancy_group (tenant_id, id);
 
 -- @spec(entities.sign-in-method)
 create table sign_in_method (
@@ -219,6 +267,34 @@ create table account_code (
 -- @spec(entities.account-code.identity)
 create unique index account_code_one_waiting on account_code (tenant_id, person_id) where status = 'WAITING';
 
+-- @spec(entities.service-access)
+create table service_access (
+  tenant_id uuid not null,
+  id uuid not null,
+  position bigint generated always as identity,
+  version integer not null default 1,
+  person_id uuid not null,
+  -- Always this, so that nobody is removed and may still use a service.
+  -- @spec(entities.person.lifecycles.status)
+  person_status text not null default 'LET_IN' check (person_status = 'LET_IN'),
+  service_id uuid not null,
+  -- @spec(entities.service-access.properties.role)
+  role text not null default 'MEMBER' check (role in ('ADMIN', 'MEMBER')),
+  -- Somebody else's tenancy group that they work in there. Null means their own.
+  -- @spec(entities.service-access.properties.default-tenancy-group)
+  works_in_group_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (tenant_id, id),
+  unique (tenant_id, position),
+  -- @spec(entities.service-access.identity)
+  unique (tenant_id, person_id, service_id),
+  foreign key (tenant_id, person_id, person_status) references person (tenant_id, id, status),
+  foreign key (tenant_id, service_id) references service (tenant_id, id)
+);
+create index service_access_service on service_access (tenant_id, service_id);
+
+-- A person's place in somebody else's tenancy group, for one service. It goes with their access to that service.
 -- @spec(entities.membership)
 create table membership (
   tenant_id uuid not null,
@@ -226,45 +302,43 @@ create table membership (
   position bigint generated always as identity,
   person_id uuid not null,
   tenancy_group_id uuid not null,
+  service_id uuid not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
   unique (tenant_id, position),
   -- @spec(entities.membership.identity)
-  unique (tenant_id, person_id, tenancy_group_id),
-  -- What service_access refers to. There is one group, so nobody is in two.
-  unique (tenant_id, person_id),
+  unique (tenant_id, person_id, service_id, tenancy_group_id),
   foreign key (tenant_id, tenancy_group_id) references tenancy_group (tenant_id, id),
-  -- The group somebody is in is their default. With the one below, neither is there without the other.
-  -- @spec(entities.person.rules.in-the-group)
-  foreign key (tenant_id, person_id, tenancy_group_id) references person (tenant_id, id, default_tenancy_group_id)
-    deferrable initially deferred
+  -- @spec(entities.membership.rules.only-where-allowed)
+  foreign key (tenant_id, person_id, service_id) references service_access (tenant_id, person_id, service_id) on delete cascade
 );
 create index membership_group on membership (tenant_id, tenancy_group_id);
--- @spec(entities.person.rules.in-the-group)
-alter table person add foreign key (tenant_id, id, default_tenancy_group_id)
-  references membership (tenant_id, person_id, tenancy_group_id);
+create index membership_service on membership (tenant_id, service_id);
+-- Taken out of the group they work in, they work in their own at the same moment.
+-- @spec(entities.service-access.rules.works-where-they-are)
+alter table service_access add foreign key (tenant_id, person_id, service_id, works_in_group_id)
+  references membership (tenant_id, person_id, service_id, tenancy_group_id) on delete set null (works_in_group_id);
 
--- @spec(entities.service-access)
-create table service_access (
+-- @spec(entities.given-role)
+create table given_role (
   tenant_id uuid not null,
   id uuid not null,
   position bigint generated always as identity,
   person_id uuid not null,
   service_id uuid not null,
-  -- @spec(entities.service-access.properties.role)
-  role text not null default 'MEMBER' check (role in ('ADMIN', 'MEMBER')),
+  role_id uuid not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, id),
   unique (tenant_id, position),
-  -- @spec(entities.service-access.identity)
-  unique (tenant_id, person_id, service_id),
-  -- @spec(entities.person.rules.in-the-group)
-  foreign key (tenant_id, person_id) references membership (tenant_id, person_id),
-  foreign key (tenant_id, service_id) references service (tenant_id, id)
+  -- @spec(entities.given-role.identity)
+  unique (tenant_id, person_id, role_id),
+  foreign key (tenant_id, service_id, role_id) references service_role (tenant_id, service_id, id),
+  -- @spec(entities.given-role.rules.ends-with-access)
+  foreign key (tenant_id, person_id, service_id) references service_access (tenant_id, person_id, service_id) on delete cascade
 );
-create index service_access_service on service_access (tenant_id, service_id);
+create index given_role_access on given_role (tenant_id, person_id, service_id);
 
 -- What must never be lost is held here, so that no operation can lose it by
 -- mistake. The service's login doesn't own the tables, so it can't switch
@@ -288,7 +362,6 @@ begin
 end
 $$;
 
-
 -- Run at the end of the transaction, once an invite and the services it opens are all there.
 -- @spec(entities.invited-service.rules.at-least-one)
 create function refuse_other_services() returns trigger language plpgsql as $$
@@ -305,10 +378,30 @@ begin
 end
 $$;
 
+-- @spec(entities.invited-service.rules.roles-from-the-list)
+create function refuse_other_roles() returns trigger language plpgsql as $$
+begin
+  if (select count(*) from service_role where service_id = new.service_id and id = any (new.other_role_ids)) <> cardinality(new.other_role_ids) then
+    raise exception 'An invite gives each role once, and only roles of the service it opens.' using errcode = 'restrict_violation';
+  end if;
+  return new;
+end
+$$;
+
+-- @spec(entities.membership.rules.never-their-own)
+create function refuse_own_group() returns trigger language plpgsql as $$
+begin
+  if exists (select from tenancy_group g where g.id = new.tenancy_group_id and g.person_id = new.person_id) then
+    raise exception 'Everyone is in their own tenancy group without a membership.' using errcode = 'restrict_violation';
+  end if;
+  return new;
+end
+$$;
+
 -- @spec(entities.person-address.rules.let-go-when-removed)
 create function refuse_letting_go_unless_removed() returns trigger language plpgsql as $$
 begin
-  if exists (select from person p where p.id = old.person_id and p.default_tenancy_group_id is not null) then
+  if exists (select from person p where p.id = old.person_id and p.status <> 'REMOVED') then
     raise exception 'The person of this address is not removed.' using errcode = 'restrict_violation';
   end if;
   return new;
@@ -330,9 +423,14 @@ begin
 end
 $$;
 
--- @spec(entities.tenancy-group.rules.chosen-id)
+-- @spec(entities.tenancy-group.rules.made-with-its-person)
+create trigger kept_rows before delete on tenancy_group for each row execute function refuse_loss();
+-- @spec(entities.tenancy-group.rules.made-with-its-person)
+create trigger kept_table before truncate on tenancy_group for each statement execute function refuse_loss();
+-- @spec(entities.tenancy-group)
 create trigger kept_columns before update on tenancy_group
-  for each row execute function allow_changes_only_to('name', 'updated_at');
+  for each row execute function allow_changes_only_to('name', 'service_tenant_id', 'updated_at');
+
 -- @spec(entities.service)
 create trigger kept_rows before delete on service for each row execute function refuse_loss();
 -- @spec(entities.service)
@@ -341,14 +439,21 @@ create trigger kept_table before truncate on service for each statement execute 
 create trigger kept_columns before update on service
   for each row execute function allow_changes_only_to('name', 'updated_at');
 
+-- @spec(entities.service-role)
+create trigger kept_rows before delete on service_role for each row execute function refuse_loss();
+-- @spec(entities.service-role)
+create trigger kept_table before truncate on service_role for each statement execute function refuse_loss();
+-- @spec(entities.service-role)
+create trigger kept_columns before update on service_role
+  for each row execute function allow_changes_only_to('declared', 'updated_at');
+
 -- @spec(entities.person.rules.invitation-kept)
 create trigger kept_rows before delete on person for each row execute function refuse_loss();
 -- @spec(entities.person.rules.invitation-kept)
 create trigger kept_table before truncate on person for each statement execute function refuse_loss();
 -- @spec(entities.person.rules.invitation-kept)
--- @spec(entities.person.rules.own-id)
 create trigger kept_columns before update on person
-  for each row execute function allow_changes_only_to('name', 'default_tenancy_group_id', 'updated_at');
+  for each row execute function allow_changes_only_to('name', 'user_id', 'status', 'updated_at');
 
 -- @spec(entities.invite.rules.kept)
 create trigger kept_rows before delete on invite for each row execute function refuse_loss();
@@ -373,6 +478,8 @@ create trigger kept_rows before delete on invited_service for each row execute f
 create trigger kept_table before truncate on invited_service for each statement execute function refuse_loss();
 -- @spec(entities.invited-service.rules.at-least-one)
 create trigger kept_columns before update on invited_service for each row execute function refuse_loss();
+-- @spec(entities.invited-service.rules.roles-from-the-list)
+create trigger own_roles before insert on invited_service for each row execute function refuse_other_roles();
 
 -- @spec(entities.sign-in-method.identity)
 create trigger kept_rows before delete on sign_in_method for each row execute function refuse_loss();
@@ -417,6 +524,16 @@ create trigger kept_columns before update on account_code
 create trigger kept_ended before update on account_code
   for each row when (old.status <> 'WAITING') execute function refuse_loss();
 
+-- @spec(entities.service-access)
+create trigger kept_columns before update on service_access
+  for each row execute function allow_changes_only_to('role', 'works_in_group_id', 'updated_at');
+-- @spec(entities.membership)
+create trigger kept_columns before update on membership for each row execute function refuse_loss();
+-- @spec(entities.membership.rules.never-their-own)
+create trigger never_their_own before insert on membership for each row execute function refuse_own_group();
+-- @spec(entities.given-role)
+create trigger kept_columns before update on given_role for each row execute function refuse_loss();
+
 create function set_updated_at() returns trigger language plpgsql as $$
 begin
   -- Always later than the last change, also when the clock has been set back since.
@@ -426,6 +543,8 @@ end
 $$;
 
 create trigger updated_at before update on tenancy_group
+  for each row when (old.* is distinct from new.*) execute function set_updated_at();
+create trigger updated_at before update on service_role
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on service
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
@@ -443,10 +562,23 @@ create trigger updated_at before update on address_verification
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on account_code
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
-create trigger updated_at before update on membership
-  for each row when (old.* is distinct from new.*) execute function set_updated_at();
 create trigger updated_at before update on service_access
   for each row when (old.* is distinct from new.*) execute function set_updated_at();
+
+create function count_version() returns trigger language plpgsql as $$
+begin
+  new.version := old.version + 1;
+  return new;
+end
+$$;
+
+-- After kept_columns, which lets no statement set a version itself: triggers run in the order of their names.
+create trigger version before update on tenancy_group
+  for each row when (old.* is distinct from new.*) execute function count_version();
+create trigger version before update on person
+  for each row when (old.* is distinct from new.*) execute function count_version();
+create trigger version before update on service_access
+  for each row when (old.* is distinct from new.*) execute function count_version();
 
 alter table tenancy_group enable row level security;
 alter table tenancy_group force row level security;
@@ -513,3 +645,15 @@ alter table service_access force row level security;
 create policy tenant_wall on service_access as restrictive
   using (tenant_id = current_setting('app.tenant_id')::uuid);
 create policy every_row_inside on service_access using (true);
+
+alter table service_role enable row level security;
+alter table service_role force row level security;
+create policy tenant_wall on service_role as restrictive
+  using (tenant_id = current_setting('app.tenant_id')::uuid);
+create policy every_row_inside on service_role using (true);
+
+alter table given_role enable row level security;
+alter table given_role force row level security;
+create policy tenant_wall on given_role as restrictive
+  using (tenant_id = current_setting('app.tenant_id')::uuid);
+create policy every_row_inside on given_role using (true);

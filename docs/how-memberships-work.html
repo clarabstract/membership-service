@@ -43,7 +43,7 @@ code{font:13px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 </style></head><body><main>
 
 <h1>One person, one account, a separate yes for each service</h1>
-<p>Follows the membership service's contract as approved on 25 December 2026. Ann, Notes and Recipes are examples.</p>
+<p>Follows the membership service's contract as approved on 27 December 2026. Ann, Bo, Notes and Recipes are examples.</p>
 
 <figure aria-label="Several ways to sign in lead to one person, who has separate access to each service">
 <div class="three">
@@ -55,22 +55,22 @@ code{font:13px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 <div class="say">each signs in as the same person</div>
 <div class="who"><strong>Ann</strong>
 <span>One user ID, the same in every service</span>
-<span>In the one tenancy group, “Home”, which every service sees as the tenant</span>
+<span>A tenancy group of their own, “Ann”, which services see as the tenant</span>
 <span>On record for good: who invited them, by which invite, and when</span></div>
 <svg class="link" viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true"><path d="M150 0V22M50 44V22H250V44M150 22V44" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
 <div class="three">
-<div class="box"><b>Wishlist</b><span class="yes">Admin</span><br>Every role on its admin page</div>
-<div class="box"><b>Notes</b><span class="yes">Member</span><br>The chat role only</div>
+<div class="box"><b>Wishlist</b><span class="yes">Admin</span><br>Every role it declares<br>Works in “Ann”</div>
+<div class="box"><b>Notes</b><span class="yes">Member</span><br>Also Editor, a role Notes declares<br>Works in “Bo”</div>
 <div class="box no"><b>Recipes</b>Not let in<br>Asked for a code</div>
 </div>
-<figcaption>Being in the tenancy group opens no service by itself. The owner opens each one, with its own role. A change reaches Ann the next time the token for that service is renewed.</figcaption>
+<figcaption>The owner opens each service, with its own role. Here the owner also put Ann in Bo's tenancy group for Notes, so there Ann sees what Bo keeps, and can still choose “Ann”. For Wishlist nothing changed. A change reaches Ann the next time the token for that service is renewed.</figcaption>
 </figure>
 
 <h2>Two kinds of invite, and two things that aren't invites</h2>
-<p>Only the owner makes any of these. An invite opens one or more services, each as admin or member, and lets in one person.</p>
+<p>Only the owner makes any of these. An invite opens one or more services, each as admin or member, and lets in one person. A new person gets a tenancy group of their own. An invite can also name somebody else's, which puts them in that too, in each service it newly opens.</p>
 <table class="stack"><thead><tr><th>What the owner does</th><th>Someone new</th><th>Someone already here</th><th>Someone removed</th><th>Works for</th></tr></thead><tbody>
 <tr><td><b>Invite by Google address</b>They sign in with that Google account. Nothing to type, and no email is sent.</td><td data-l="New">Becomes a person</td><td data-l="Already here">Adds its services, if it's their Google account and the address is new to us. An address we know is refused when you make the invite.</td><td data-l="Removed">Never lets them back in</td><td data-l="Works for">One use, 30 days</td></tr>
-<tr><td><b>Invite by code</b>They type it once, whichever way they sign in. Whoever types it first gets in. Its “intended for” is only the owner's label, but a new code with the same label and services ends the last one.</td><td data-l="New">Becomes a person</td><td data-l="Already here">Adds its services. Roles they have stay.</td><td data-l="Removed">Lets them back in as the same person</td><td data-l="Works for">One use, 30 days</td></tr>
+<tr><td><b>Invite by code</b>They type it once, whichever way they sign in. Whoever types it first gets in. Its “intended for” is only the owner's label, but a new code with the same label and services ends the last one.</td><td data-l="New">Becomes a person</td><td data-l="Already here">Adds its services. Roles they have stay.</td><td data-l="Removed">Lets them back in as the same person</td><td data-l="Works for">One use, 30 days, or 7 when it names a tenancy group</td></tr>
 <tr><td><b>Account code</b>Not an invite. It adds a way to sign in to one person's account.</td><td data-l="New">Whoever types it at a first sign-in gets into that person's account</td><td data-l="Already here">For the person it was made for. It opens no service.</td><td data-l="Removed">Doesn't work until the owner lets them back in</td><td data-l="Works for">One use, 1 day</td></tr>
 <tr><td><b>Allow a service</b>Not an invite. The owner picks a person on the admin page.</td><td data-l="New">Not possible: there has to be a person</td><td data-l="Already here">Adds one service</td><td data-l="Removed">Lets them back in, to that one service</td><td data-l="Works for">Until taken away</td></tr>
 </tbody></table>
@@ -80,7 +80,7 @@ code{font:13px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 <ol>
 <li class="q"><div><b>Is it a new sign-in with no verified address?</b><p>New means it belongs to nobody here yet.</p></div><div class="arr">yes<br>→</div><div><b>Verify the address first</b><p>With the provider, or by a message from us. Then it starts over.</p></div></li>
 <li class="down">↓ no</li>
-<li class="q"><div><b>Does an invite wait for this Google address?</b><p>Google has to vouch for the address, and the invite has to get them into this service.</p></div><div class="arr">yes<br>→</div><div class="in"><b>Gets in, invite used</b><p>As a new person, or as who they already are.</p></div></li>
+<li class="q"><div><b>Does an invite wait for this Google address?</b><p>Google has to vouch for the address, and they have to get in: the invite opens this service, or they may use it already.</p></div><div class="arr">yes<br>→</div><div class="in"><b>Gets in, invite used</b><p>As a new person, or as who they already are.</p></div></li>
 <li class="down">↓ no</li>
 <li class="q"><div><b>Does it belong to a person who may use this service?</b></div><div class="arr">yes<br>→</div><div class="in"><b>Gets in</b></div></li>
 <li class="down">↓ no, so it asks for a code</li>
@@ -94,16 +94,15 @@ code{font:13px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 
 <h2>Taking access away</h2>
 <table class="stack"><thead><tr><th>What the owner does</th><th>What stops</th><th>What stays</th></tr></thead><tbody>
-<tr><td><b>Remove one service</b></td><td data-l="Stops">That service</td><td data-l="Stays">Their other services and their place in the tenancy group</td></tr>
-<tr><td><b>Remove the person</b></td><td data-l="Stops">Every service, the tenancy group, and codes and address invites waiting for them</td><td data-l="Stays">The account, its ways to sign in, its addresses and who invited them. An invite code they were given still works until it's withdrawn.</td></tr>
+<tr><td><b>Remove one service</b></td><td data-l="Stops">That service, with their other roles there and other people's tenancy groups</td><td data-l="Stays">Their other services and their own tenancy group</td></tr>
+<tr><td><b>Remove the person</b></td><td data-l="Stops">Every service, other people's tenancy groups, and the codes and invites that wait for them or name their tenancy group</td><td data-l="Stays">The account and its tenancy group, with whoever the owner put in it, its ways to sign in, its addresses and who invited them. An invite code they were given still works until it's withdrawn.</td></tr>
 </tbody></table>
 
-<h2>Not in this contract</h2>
+<h2>Not here yet</h2>
 <ul>
 <li><b>People inviting other people.</b> Each person already has a place for who invited them. It stays empty for now, because only the owner invites.</li>
-<li><b>More than one tenancy group.</b> There is one, and everyone let in joins it.</li>
 <li><b>Banning someone,</b> with the people they invited and their codes. A separate feature, for later.</li>
 <li><b>Deleting someone's data when they ask.</b> A data retention matter, handled separately when it comes up.</li>
-<li><b>A history of changes.</b> Planned as separate work.</li>
+<li><b>A history of changes.</b> The contract asks for one. It isn't built yet, so for now what is taken away leaves no trace but who did it and when.</li>
 </ul>
 </main></body></html>

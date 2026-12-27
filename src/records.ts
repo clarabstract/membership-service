@@ -17,7 +17,7 @@ export const refused = (__typename: string, message: string, fields: object = {}
 
 export async function findGroups(tx: Tx, { id = null, after = '0', limit = 1 }: Range) {
   return tx<Row[]>`
-    select id, position, name from tenancy_group
+    select id, position, version, name, person_id as person, service_tenant_id as "tenantId" from tenancy_group
     where (${id}::uuid is null or id = ${id}) and position > ${after}
     order by position limit ${limit}`;
 }
@@ -29,18 +29,31 @@ export async function findServices(tx: Tx, { id = null, after = '0', limit = 1 }
     order by position limit ${limit}`;
 }
 
+export async function findServiceRoles(
+  tx: Tx,
+  { id = null, service = null, declared = null, after = '0', limit = 1 }: Filter<{ service: string; declared: boolean }>,
+) {
+  return tx<Row[]>`
+    select id, position, service_id as service, name, declared from service_role
+    where (${id}::uuid is null or id = ${id}) and (${service}::uuid is null or service_id = ${service})
+      and (${declared}::boolean is null or declared = ${declared}) and position > ${after}
+    order by position limit ${limit}`;
+}
+
 export async function findPeople(
   tx: Tx,
   { id = null, invitedByPerson = null, after = '0', limit = 1 }: Filter<{ invitedByPerson: string }>,
 ) {
+  // @spec(entities.person.definitions.own-tenancy-group)
   return tx<Row[]>`
-    select id, position, name, default_tenancy_group_id as "defaultTenancyGroup",
-      invited_by_person_id as "invitedByPerson", invite_id as invite, created_at as "joinedAt"
-    from person
-    where (${id}::uuid is null or id = ${id})
-      and (${invitedByPerson}::uuid is null or invited_by_person_id = ${invitedByPerson})
-      and position > ${after}
-    order by position limit ${limit}`;
+    select p.id, p.position, p.version, p.name, p.status, p.user_id as "userId", g.id as "ownTenancyGroup",
+      p.invited_by_person_id as "invitedByPerson", p.invite_id as invite, p.created_at as "joinedAt"
+    from person p
+    join tenancy_group g on g.person_id = p.id
+    where (${id}::uuid is null or p.id = ${id})
+      and (${invitedByPerson}::uuid is null or p.invited_by_person_id = ${invitedByPerson})
+      and p.position > ${after}
+    order by p.position limit ${limit}`;
 }
 
 export async function findAddresses(tx: Tx, { id = null, person = null, after = '0', limit = 1 }: Filter<{ person: string }>) {
@@ -66,21 +79,51 @@ export async function findMethods(tx: Tx, { id = null, person = null, after = '0
   return found.map((method) => ({ ...method, provider: providerOf(method.subject) }));
 }
 
-export async function findMemberships(tx: Tx, { id = null, person = null, after = '0', limit = 1 }: Filter<{ person: string }>) {
+export async function findMemberships(
+  tx: Tx,
+  { id = null, person = null, tenancyGroup = null, service = null, after = '0', limit = 1 }: Filter<{
+    person: string;
+    tenancyGroup: string;
+    service: string;
+  }>,
+) {
   return tx<Row[]>`
-    select id, position, person_id as person, tenancy_group_id as "tenancyGroup" from membership
-    where (${id}::uuid is null or id = ${id}) and (${person}::uuid is null or person_id = ${person}) and position > ${after}
+    select id, position, person_id as person, tenancy_group_id as "tenancyGroup", service_id as service from membership
+    where (${id}::uuid is null or id = ${id}) and (${person}::uuid is null or person_id = ${person})
+      and (${tenancyGroup}::uuid is null or tenancy_group_id = ${tenancyGroup})
+      and (${service}::uuid is null or service_id = ${service}) and position > ${after}
     order by position limit ${limit}`;
 }
 
+/** The names of the roles `r` in words, as a standing has them. Null when there are none. */
+const roleNames = (tx: Tx) => tx`
+  string_agg(r.name || case when r.declared then '' else ' (no longer declared)' end, ', ' order by r.name collate "C")`;
+
+/** @spec(entities.service-access.properties.standing) */
 export async function findAccesses(
   tx: Tx,
   { id = null, person = null, service = null, after = '0', limit = 1 }: Filter<{ person: string; service: string }>,
 ) {
   return tx<Row[]>`
-    select id, position, person_id as person, service_id as service, role from service_access
-    where (${id}::uuid is null or id = ${id}) and (${person}::uuid is null or person_id = ${person})
-      and (${service}::uuid is null or service_id = ${service}) and position > ${after}
+    select a.id, a.position, a.version, a.person_id as person, a.service_id as service, a.role,
+      lower(a.role) || coalesce(
+        ', also ' || (
+          select ${roleNames(tx)} from given_role g join service_role r on r.id = g.role_id
+          where g.person_id = a.person_id and g.service_id = a.service_id
+        ) || case a.role when 'ADMIN' then ' when a member' else '' end,
+        '') as standing,
+      coalesce(a.works_in_group_id, own.id) as "defaultTenancyGroup"
+    from service_access a
+    join tenancy_group own on own.person_id = a.person_id
+    where (${id}::uuid is null or a.id = ${id}) and (${person}::uuid is null or a.person_id = ${person})
+      and (${service}::uuid is null or a.service_id = ${service}) and a.position > ${after}
+    order by a.position limit ${limit}`;
+}
+
+export async function findGivenRoles(tx: Tx, { id = null, person = null, after = '0', limit = 1 }: Filter<{ person: string }>) {
+  return tx<Row[]>`
+    select id, position, person_id as person, role_id as role from given_role
+    where (${id}::uuid is null or id = ${id}) and (${person}::uuid is null or person_id = ${person}) and position > ${after}
     order by position limit ${limit}`;
 }
 
@@ -91,7 +134,7 @@ export async function findAccesses(
 export async function findInvites(tx: Tx, { id = null, status = null, after = '0', limit = 1 }: Filter<{ status: string }>) {
   return tx<Row[]>`
     select * from (
-      select id, position, intended_for as "intendedFor", way_in as "wayIn", new_person_id as "personId",
+      select id, position, intended_for as "intendedFor", way_in as "wayIn", tenancy_group_id as "tenancyGroup",
         case when status = 'WAITING' and lapses_at <= now() then 'LAPSED' else status end as status,
         array(select s.id from invited_service s where s.invite_id = invite.id order by s.position) as services,
         created_at as "madeAt", lapses_at as "lapsesAt",
@@ -102,15 +145,22 @@ export async function findInvites(tx: Tx, { id = null, status = null, after = '0
     order by position limit ${limit}`;
 }
 
+/**
+ * @spec(entities.invited-service.properties.standing)
+ * @spec(entities.invited-service.definitions.other-roles)
+ */
 export async function findInvitedServices(
   tx: Tx,
   { id = null, invite = null, service = null, after = '0', limit = 1 }: Filter<{ invite: string; service: string }>,
 ) {
   return tx<Row[]>`
-    select id, position, invite_id as invite, service_id as service, role from invited_service
-    where (${id}::uuid is null or id = ${id}) and (${invite}::uuid is null or invite_id = ${invite})
-      and (${service}::uuid is null or service_id = ${service}) and position > ${after}
-    order by position limit ${limit}`;
+    select i.id, i.position, i.invite_id as invite, i.service_id as service, i.role,
+      lower(i.role) || coalesce(', also ' || (select ${roleNames(tx)} from service_role r where r.id = any (i.other_role_ids)), '') as standing,
+      array(select r.id from service_role r where r.id = any (i.other_role_ids) order by r.name collate "C") as "otherRoles"
+    from invited_service i
+    where (${id}::uuid is null or i.id = ${id}) and (${invite}::uuid is null or i.invite_id = ${invite})
+      and (${service}::uuid is null or i.service_id = ${service}) and i.position > ${after}
+    order by i.position limit ${limit}`;
 }
 
 /** @spec(entities.account-code.lifecycles.status.transitions.lapse) */
