@@ -3,101 +3,102 @@
   "reviewer": "clara",
   "skill": "spec-component",
   "scope": "membership-service",
-  "rated": "2026-12-25",
+  "rated": "2026-12-27",
   "items": {
     "schema": {
       "factors": {
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "Who may call is the plan's and the security conditions'; the role names and leaving out a provider query are added"
+          "why": "Roles and who may call are set; refusing an edit made from an old copy, by version numbers on three types, is added"
         },
         "uncertainty": {
-          "value": "low",
-          "why": "An owner-only role carries out a set condition, and the missing query has a stated reason"
+          "value": "medium",
+          "why": "It rests on a runner version not yet approved, and leaving the numbers out for now is a real alternative"
         },
         "impact": {
           "value": "medium",
-          "why": "Role names and the operation list are what the Action and the setup build on"
+          "why": "Type and field names are what the Action, the setup and the admin page build on"
         },
         "leverage": {
-          "value": "medium",
-          "why": "Shape of the contract, near the architecture specialty, but it decides nothing people notice"
+          "value": "high",
+          "why": "Whether the owner's late edit is refused or silently wins is what they live with on the admin page"
         }
       },
       "specialist": null,
-      "level": "skip",
+      "level": "review",
       "route": "reviewer",
-      "step": 4
+      "step": 3
     },
     "entities.tenancy-group": {
       "factors": {
         "decided": {
-          "value": "partly",
-          "origin": "own",
-          "why": "One group that the owner names is the plan's; that the owner makes it and the name format are added"
+          "value": "yes",
+          "origin": "specialist",
+          "date": "2026-12-27",
+          "why": "names may hold combining marks after a letter; the tenant ID is separate and shows beside the name; a curly apostrophe is saved straight; groups are kept"
         },
         "uncertainty": {
-          "value": "low",
-          "why": "The format is never looser than the token's check, so no saved name is dropped from a token"
+          "value": "medium",
+          "why": "Security listed the characters without combining marks; many scripts need them, but nobody ruled on adding them"
         },
         "impact": {
-          "value": "low",
-          "why": "Only odd names are refused, the format is easy to loosen, and making the group is done once"
+          "value": "medium",
+          "why": "The name reaches chat clients, at high stakes"
         },
         "leverage": {
-          "value": "high",
-          "why": "What the owner gets and sees on the admin page is always the reviewer's"
+          "value": "low",
+          "why": "The added part is what may reach a chat model, which security decides alone"
         }
       },
       "specialist": null,
       "level": "skip",
       "route": "reviewer",
-      "step": 4
+      "step": 1
     },
     "entities.tenancy-group.rules.chosen-id": {
       "factors": {
         "decided": {
-          "value": "partly",
-          "origin": "own",
-          "why": "Choosing the ID is the plan's; only that it never changes afterwards is added"
+          "value": "yes",
+          "origin": "specialist",
+          "why": "Security decided changing, reuse and the refused ID as the rule says"
         },
         "uncertainty": {
           "value": "low",
-          "why": "It becomes the tenant ID in every service, so a fixed ID is the natural choice"
+          "why": "The rule matches the recorded decision"
         },
         "impact": {
-          "value": "low",
-          "why": "It matters once, at first set-up, and a way to correct it can be added later"
+          "value": "high",
+          "why": "Which tenant ID a group has decides what data its people see"
         },
         "leverage": {
-          "value": "high",
-          "why": "Functionality is always the reviewer's"
+          "value": "low",
+          "why": "The security specialist decides this alone"
         }
       },
       "specialist": null,
       "level": "skip",
       "route": "reviewer",
-      "step": 4
+      "step": 1
     },
     "entities.person": {
       "factors": {
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "The reviewer accepted it, and agreed to give addresses a record of their own; since then only another name for it is added"
+          "why": "The account is the plan's; label, name format, removed status and empty inviter are added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "The other name is the reviewer's own word for it, and the addresses moved as agreed"
+          "why": "Each is a plain choice"
         },
         "impact": {
           "value": "low",
-          "why": "What changed since the reviewer accepted it is wording"
+          "why": "Labels and formats are easy to change"
         },
         "leverage": {
           "value": "high",
-          "why": "What the owner sees of each person is always the reviewer's"
+          "why": "What the owner gets and sees on the admin page is always the reviewer's"
         }
       },
       "specialist": null,
@@ -108,71 +109,46 @@
     "entities.person.rules.own-id": {
       "factors": {
         "decided": {
-          "value": "partly",
-          "origin": "own",
-          "why": "One lasting ID is the plan's; that two waiting invites can't promise the same one is added"
+          "value": "yes",
+          "origin": "specialist",
+          "why": "Security decided changing and reuse of user IDs as the rule says"
         },
         "uncertainty": {
           "value": "low",
-          "why": "The only way to keep IDs unique when an invite reserves one"
+          "why": "The rule matches the recorded decision"
         },
         "impact": {
-          "value": "low",
-          "why": "A rare clash, refused early"
+          "value": "high",
+          "why": "Services tie what they record to this ID"
         },
         "leverage": {
-          "value": "medium",
-          "why": "Functionality is always the reviewer's, but nothing here is a product choice"
+          "value": "low",
+          "why": "The security specialist decides this alone"
         }
       },
       "specialist": null,
       "level": "skip",
       "route": "reviewer",
-      "step": 4
+      "step": 1
     },
     "entities.person.rules.invited-only": {
       "factors": {
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "The rule is the plan's; only that a refused sign-in changes nothing is added"
+          "why": "Invited people only is the plan's; that a refused sign-in leaves no record is added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "The simplest and safest reading of a refusal"
+          "why": "Recording nothing is the safe choice and is said plainly"
         },
         "impact": {
           "value": "low",
-          "why": "A refusal with a side effect would be the surprise, not this"
+          "why": "A record of refusals could be added later"
         },
         "leverage": {
           "value": "low",
-          "why": "The added part follows from conditions the security specialist already set"
-        }
-      },
-      "specialist": null,
-      "level": "skip",
-      "route": "reviewer",
-      "step": 4
-    },
-    "entities.person.rules.in-the-group": {
-      "factors": {
-        "decided": {
-          "value": "partly",
-          "origin": "own",
-          "why": "One group for everyone is the plan's; staying in it without any service is added"
-        },
-        "uncertainty": {
-          "value": "low",
-          "why": "The plan keeps leaving a service and being removed altogether apart"
-        },
-        "impact": {
-          "value": "low",
-          "why": "Such a person gets no token anywhere, so only the owner's list shows it"
-        },
-        "leverage": {
-          "value": "high",
-          "why": "What the owner gets and sees on the admin page is always the reviewer's"
+          "why": "A mechanism that nobody sees"
         }
       },
       "specialist": null,
@@ -208,27 +184,27 @@
     "entities.person.rules.removal-ends-waiting": {
       "factors": {
         "decided": {
-          "value": "partly",
-          "origin": "own",
-          "why": "The plan ends what waits for the person; that an address let go of isn't theirs any more, so its invite still waits, is added"
+          "value": "yes",
+          "origin": "specialist",
+          "why": "Security decided what removal withdraws, also for someone removed already"
         },
         "uncertainty": {
           "value": "low",
-          "why": "Follows from the security specialist's decision that such an invite is for somebody else"
+          "why": "The rule matches the recorded decision"
         },
         "impact": {
-          "value": "low",
-          "why": "The owner can withdraw an invite that still waits at any time"
+          "value": "high",
+          "why": "What still waits after a removal could let someone back"
         },
         "leverage": {
           "value": "low",
-          "why": "Whose invite it is has been decided by the security specialist"
+          "why": "The security specialist decides this alone"
         }
       },
       "specialist": null,
       "level": "skip",
       "route": "reviewer",
-      "step": 4
+      "step": 1
     },
     "entities.person.definitions.provider-for-address": {
       "factors": {
@@ -261,16 +237,15 @@
         "decided": {
           "value": "yes",
           "origin": "specialist",
-          "date": "2026-12-24",
-          "why": "a sign-in that was taken off, or a removed person's, stays held for that person for good and nothing puts it back; a provider under oauth2 is named with that prefix"
+          "why": "Security decided a sign-in stays held for good; keeping a change history is ordinary"
         },
         "uncertainty": {
           "value": "medium",
-          "why": "How each provider's subject starts is assumed without a source, and the plan doesn't say an ended sign-in stays held"
+          "why": "The provider rule for one kind of subject was never checked against a real one"
         },
         "impact": {
           "value": "high",
-          "why": "Whose sign-in it is decides who someone is in every service, at high stakes"
+          "why": "It decides which account a sign-in is, at high stakes"
         },
         "leverage": {
           "value": "low",
@@ -287,19 +262,19 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "Comes from the plan; only the label is added"
+          "why": "Who can be put in whose group is the plan's and security's; the record ending with access for good is added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "Nothing else is added"
+          "why": "Follows the conditions on groups per service"
         },
         "impact": {
           "value": "low",
-          "why": "A label is easy to change"
+          "why": "Putting someone in again is one step"
         },
         "leverage": {
           "value": "medium",
-          "why": "Only a label"
+          "why": "It shapes what the owner can look up or do, but little is added"
         }
       },
       "specialist": null,
@@ -312,15 +287,15 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "Known by audience is a set condition; never removing one, shared names and the length limit are added"
+          "why": "Services appearing by themselves is the plan's; never removed, the audience format and shared names are added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "A changed audience being another service follows from the condition"
+          "why": "Removal can be added later and the audience identifies a service"
         },
         "impact": {
           "value": "low",
-          "why": "An old service only stays on a list, and removing one can be added later"
+          "why": "Easy to change later"
         },
         "leverage": {
           "value": "high",
@@ -337,19 +312,19 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "Comes from the plan; the label and member as the role when none is given are added"
+          "why": "Admin or member and the default group are set; the label and words of standing are mostly set too, member as default is added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "The default is the role that gives less"
+          "why": "The wording of standing follows what security asked the label to show"
         },
         "impact": {
           "value": "low",
-          "why": "The owner sees the role and can change it"
+          "why": "A label is easy to change"
         },
         "leverage": {
           "value": "medium",
-          "why": "What the owner gets and sees on the admin page is always the reviewer's, but there is little to choose"
+          "why": "It shapes what the owner can look up or do, but little is added"
         }
       },
       "specialist": null,
@@ -362,40 +337,15 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "The reviewer accepted it; since then the label for a code is worded more plainly, and services and the address format moved elsewhere"
+          "why": "Group, roles and lifetimes are set by plan and security; one entity for both ways and what replaces what are added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "The wording answers what the reviewer asked, and the moves follow what they agreed to"
+          "why": "What replaces what is said plainly"
         },
         "impact": {
           "value": "low",
-          "why": "What an invite does and when two are the same stay as accepted"
-        },
-        "leverage": {
-          "value": "high",
-          "why": "How the owner tells invites apart is product design, and the shape is architecture"
-        }
-      },
-      "specialist": null,
-      "level": "skip",
-      "route": "reviewer",
-      "step": 4
-    },
-    "entities.invite.rules.group-first": {
-      "factors": {
-        "decided": {
-          "value": "partly",
-          "origin": "own",
-          "why": "Joining the one group is the plan's; needing it to exist first is added"
-        },
-        "uncertainty": {
-          "value": "low",
-          "why": "There would be nothing to join otherwise"
-        },
-        "impact": {
-          "value": "low",
-          "why": "Met once, at first set-up, with an error that says so"
+          "why": "Easy to change before anyone depends on it"
         },
         "leverage": {
           "value": "high",
@@ -520,7 +470,7 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "The security specialist decided which characters an address may not have; its length and shape, and how long the record is kept, are added"
+          "why": "Verifying once per sign-in is the plan's; the address format and what is kept are added"
         },
         "uncertainty": {
           "value": "low",
@@ -645,19 +595,19 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "The owner seeing the group is the plan's; showing it as a list is added"
+          "why": "Listing groups is the plan's; page size and listing removed people's groups are added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "Usual shape for a read on the admin page"
+          "why": "An ordinary list"
         },
         "impact": {
           "value": "low",
-          "why": "A detail of an owner-only list, easy to change"
+          "why": "Easy to change"
         },
         "leverage": {
           "value": "medium",
-          "why": "It feeds the admin page, but decides nothing about it"
+          "why": "It shapes what the owner can look up or do, but little is added"
         }
       },
       "specialist": null,
@@ -695,19 +645,19 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "Listing the people someone invited is the plan's; doing it as a filter, one level down, is added"
+          "why": "Seeing people is the plan's; the filter by inviter is added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "Usual shape for a read on the admin page"
+          "why": "An ordinary filter"
         },
         "impact": {
           "value": "low",
-          "why": "A detail of an owner-only list, easy to change"
+          "why": "Easy to change"
         },
         "leverage": {
           "value": "medium",
-          "why": "It feeds the admin page, but decides nothing about it"
+          "why": "It shapes what the owner can look up or do, but little is added"
         }
       },
       "specialist": null,
@@ -770,19 +720,19 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "The owner seeing this is the plan's; reading one membership by ID is added"
+          "why": "Seeing who was put where is the plan's; reading one by ID is added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "Usual shape for a read on the admin page"
+          "why": "An ordinary read"
         },
         "impact": {
           "value": "low",
-          "why": "A plain read by ID for the owner alone"
+          "why": "Easy to change"
         },
         "leverage": {
           "value": "medium",
-          "why": "It feeds the admin page, but decides nothing about it"
+          "why": "It shapes what the owner can look up or do, but little is added"
         }
       },
       "specialist": null,
@@ -795,19 +745,19 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "Who belongs where is the plan's; the filter is added"
+          "why": "Seeing who was put where is the plan's; the filters and not listing own groups are added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "Usual shape for a read on the admin page"
+          "why": "Own groups are listed under tenancy groups"
         },
         "impact": {
           "value": "low",
-          "why": "A detail of an owner-only list, easy to change"
+          "why": "Easy to change"
         },
         "leverage": {
           "value": "medium",
-          "why": "It feeds the admin page, but decides nothing about it"
+          "why": "It shapes what the owner can look up or do, but little is added"
         }
       },
       "specialist": null,
@@ -969,45 +919,20 @@
       "factors": {
         "decided": {
           "value": "partly",
-          "origin": "own",
-          "why": "Keyed by audience, repeatable and granting nothing are set conditions; the last name winning is added"
+          "origin": "specialist",
+          "why": "Security decided the unchanged repeat and set the role list's limits; passing over CHAT is added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "The Action's settings are the only source of the name"
+          "why": "CHAT is every member's anyway"
         },
         "impact": {
           "value": "low",
-          "why": "A name is only text for people"
+          "why": "A mechanism that is easy to change"
         },
         "leverage": {
           "value": "low",
-          "why": "The added part follows from conditions the security specialist already set"
-        }
-      },
-      "specialist": null,
-      "level": "skip",
-      "route": "reviewer",
-      "step": 4
-    },
-    "schema.Mutation.createTenancyGroup": {
-      "factors": {
-        "decided": {
-          "value": "partly",
-          "origin": "own",
-          "why": "The plan has the owner name the group and choose its ID; making it as a step of its own is added"
-        },
-        "uncertainty": {
-          "value": "low",
-          "why": "The only place where the chosen ID can be given"
-        },
-        "impact": {
-          "value": "low",
-          "why": "One step, done once"
-        },
-        "leverage": {
-          "value": "high",
-          "why": "What the owner gets and sees on the admin page is always the reviewer's"
+          "why": "The security specialist decides this alone"
         }
       },
       "specialist": null,
@@ -1020,19 +945,19 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "Comes from the plan; only the name format is added"
+          "why": "Renaming is the plan's and the name limits security's; little else is added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "Nothing else is added"
+          "why": "The text states the limits security set"
         },
         "impact": {
           "value": "low",
-          "why": "A format is easy to change"
+          "why": "Easy to change"
         },
         "leverage": {
           "value": "medium",
-          "why": "Little to choose"
+          "why": "It shapes what the owner can look up or do, but little is added"
         }
       },
       "specialist": null,
@@ -1045,15 +970,15 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "The reviewer accepted it; since then a repeated service is refused, and the text follows the security specialist on former holders"
+          "why": "Roles and a named group on an invite are the plan's; small refusals are added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "A repeated service is a plain input mistake, and the other change is decided"
+          "why": "The new parts follow the plan and the group conditions"
         },
         "impact": {
           "value": "low",
-          "why": "What adding someone does is as accepted; only a malformed call is newly refused"
+          "why": "Only refusals of malformed or clashing calls are the writer's own"
         },
         "leverage": {
           "value": "high",
@@ -1070,23 +995,23 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "The reviewer accepted it and agreed to call it destructive; the wording that answers their two remarks, and refusing a repeated service, are added"
+          "why": "The reviewer accepted an earlier text; since then the label also becomes a group name that other people see"
         },
         "uncertainty": {
           "value": "low",
-          "why": "The new wording answers both remarks, and a repeated service is a plain input mistake"
+          "why": "The text says it plainly and warns what not to write; a separate name field is the alternative"
         },
         "impact": {
-          "value": "low",
-          "why": "What the code does is as accepted; only a malformed call is newly refused"
+          "value": "medium",
+          "why": "A label accepted as the owner's own note is now shown to others; the field is part of the contract"
         },
         "leverage": {
           "value": "high",
-          "why": "What the owner gets and reads on the admin page is always the reviewer's"
+          "why": "What the owner gets and sees on the admin page is always the reviewer's"
         }
       },
       "specialist": null,
-      "level": "skip",
+      "level": "maybe",
       "route": "reviewer",
       "step": 4
     },
@@ -1120,15 +1045,15 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "Making the code is the plan's and calling it destructive was agreed to; the idempotent mark and allowing it for a removed person are added"
+          "why": "Account codes are the plan's; destructive, repeatable and made for a removed person for later use are added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "The mark stays for the reason the reviewer was given, and the rest is unchanged"
+          "why": "The text now matches how a code is taken, however the person came back"
         },
         "impact": {
           "value": "low",
-          "why": "One code per person is clear, and one for a removed person works nowhere until they are let in"
+          "why": "Easy to change"
         },
         "leverage": {
           "value": "high",
@@ -1221,15 +1146,15 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "The plan has a name on the profile but not who changes it; the operation is added"
+          "why": "The whole operation is added, and that the group keeps its name"
         },
         "uncertainty": {
           "value": "low",
-          "why": "Only the owner can call anything here for now"
+          "why": "The two names are separate by the first-name rule, rated there"
         },
         "impact": {
           "value": "low",
-          "why": "A name is only text for people"
+          "why": "Easy to change"
         },
         "leverage": {
           "value": "high",
@@ -1246,15 +1171,15 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "Changing the role is the plan's; allowing a service without an admin is added"
+          "why": "Admin or member per service and keeping other roles are set; leaving a service with no admin is added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "The owner runs it all from here, so no service depends on having one"
+          "why": "The owner can always make another admin"
         },
         "impact": {
           "value": "low",
-          "why": "The owner can change it back"
+          "why": "Undone in one step"
         },
         "leverage": {
           "value": "high",
@@ -1271,7 +1196,7 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "Letting someone into a service is the plan's; letting a removed person back in with it is added"
+          "why": "Letting someone into a service is the plan's; this also being how a removed person returns is added"
         },
         "uncertainty": {
           "value": "low",
@@ -1294,46 +1219,47 @@
     "schema.Mutation.removeServiceAccess": {
       "factors": {
         "decided": {
-          "value": "partly",
-          "origin": "own",
-          "why": "Taking someone out of a service is the plan's; staying in the group after the last one is added"
+          "value": "yes",
+          "origin": "specialist",
+          "date": "2026-12-27",
+          "why": "others stay in the person's own group there, and waiting invites naming it still work; the person leaves other people's groups there, and isn't removed"
         },
         "uncertainty": {
-          "value": "low",
-          "why": "Same choice as the rule on the person"
+          "value": "medium",
+          "why": "Security ruled that others stay only for full removal; for one service nobody did, and the text is silent"
         },
         "impact": {
-          "value": "low",
-          "why": "They get no token either way"
+          "value": "medium",
+          "why": "Others may keep reading what is in the group in a service its person was taken out of"
         },
         "leverage": {
-          "value": "high",
-          "why": "What the owner gets and sees on the admin page is always the reviewer's"
+          "value": "low",
+          "why": "Who may still read it is security's to decide"
         }
       },
       "specialist": null,
       "level": "skip",
       "route": "reviewer",
-      "step": 4
+      "step": 1
     },
     "schema.Mutation.removePerson": {
       "factors": {
         "decided": {
           "value": "partly",
-          "origin": "own",
-          "why": "What it ends is the plan's; that invite codes, and an invite for an address let go of, still wait is added"
+          "origin": "specialist",
+          "why": "Security decided the group, invites, repeats and naming the group later; the rest is the plan's and conditions'"
         },
         "uncertainty": {
           "value": "low",
-          "why": "Both follow from who such a code or invite is for, and the text matches the rule on the person"
+          "why": "The text matches the rules on the person, roles and memberships"
         },
         "impact": {
-          "value": "low",
-          "why": "It only tells the owner what still waits, and they can withdraw it"
+          "value": "high",
+          "why": "It is the emergency lever, at high stakes"
         },
         "leverage": {
-          "value": "medium",
-          "why": "What the owner reads there is the reviewer's, but little is added"
+          "value": "low",
+          "why": "The security specialist decides this alone"
         }
       },
       "specialist": null,
@@ -1395,20 +1321,20 @@
       "factors": {
         "decided": {
           "value": "partly",
-          "origin": "own",
-          "why": "Recording it per sign-in and address is a set condition; the answer and having no refusal are added"
+          "origin": "specialist",
+          "why": "Security decided the repeat; recording a verified address for the Action is the plan's"
         },
         "uncertainty": {
           "value": "low",
-          "why": "It lets nobody in by itself"
+          "why": "The text matches the recorded decision"
         },
         "impact": {
           "value": "low",
-          "why": "The caller already has what the answer holds"
+          "why": "A mechanism that is easy to change"
         },
         "leverage": {
           "value": "low",
-          "why": "The added part follows from conditions the security specialist already set"
+          "why": "The security specialist decides this alone"
         }
       },
       "specialist": null,
@@ -1471,7 +1397,7 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "A record of its own is what the reviewer agreed to; which lower case, staying after a sign-in is taken off, and who loses a race are added"
+          "why": "An address belonging to one account is the plan's; it being a record kept after release is added"
         },
         "uncertainty": {
           "value": "low",
@@ -1496,44 +1422,19 @@
         "decided": {
           "value": "partly",
           "origin": "own",
-          "why": "A record of its own is what the reviewer agreed to; that nothing on it changes once the invite is made is added"
+          "why": "Services and roles on an invite are the plan's; a record per service that never changes is added"
         },
         "uncertainty": {
           "value": "low",
-          "why": "An invite never changed once made, so its services don't either"
+          "why": "A new invite replaces a wrong one"
         },
         "impact": {
           "value": "low",
-          "why": "The owner can withdraw the invite and make another"
+          "why": "A wrong invite is withdrawn and made again"
         },
         "leverage": {
           "value": "medium",
-          "why": "The shape is architecture, but it was agreed to and little is added"
-        }
-      },
-      "specialist": null,
-      "level": "skip",
-      "route": "reviewer",
-      "step": 4
-    },
-    "entities.tenancy-group.rules.removed-only-unused": {
-      "factors": {
-        "decided": {
-          "value": "partly",
-          "origin": "own",
-          "why": "The reviewer agreed to let an unused group be removed; counting an invite that was withdrawn or lapsed is added"
-        },
-        "uncertainty": {
-          "value": "low",
-          "why": "It keeps to the narrow limit the reviewer agreed to, on the safe side"
-        },
-        "impact": {
-          "value": "low",
-          "why": "It matters once, at set-up, before anyone is in"
-        },
-        "leverage": {
-          "value": "high",
-          "why": "What the owner can undo on the admin page is always the reviewer's"
+          "why": "It shapes what the owner can look up or do, but little is added"
         }
       },
       "specialist": null,
@@ -1641,31 +1542,6 @@
       "route": "reviewer",
       "step": 4
     },
-    "schema.Mutation.removeTenancyGroup": {
-      "factors": {
-        "decided": {
-          "value": "partly",
-          "origin": "own",
-          "why": "Removing an unused group is what the reviewer agreed to; the operation and its refusal are added"
-        },
-        "uncertainty": {
-          "value": "low",
-          "why": "It does just that, and refuses as soon as an invite was ever made"
-        },
-        "impact": {
-          "value": "low",
-          "why": "Nobody has been let in by then, and the group can be made again"
-        },
-        "leverage": {
-          "value": "high",
-          "why": "What the owner can undo on the admin page is always the reviewer's"
-        }
-      },
-      "specialist": null,
-      "level": "skip",
-      "route": "reviewer",
-      "step": 4
-    },
     "entities.invite.definitions.services-opened": {
       "factors": {
         "decided": {
@@ -1684,6 +1560,469 @@
         "leverage": {
           "value": "low",
           "why": "Bookkeeping the framework asks for"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "entities.tenancy-group.rules.made-with-its-person": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "why": "Security's condition makes it with its person, and security decided it stays after removal"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "The rule matches both"
+        },
+        "impact": {
+          "value": "high",
+          "why": "Who stays in a group decides who reads its data"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "The security specialist decides this alone"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "entities.tenancy-group.rules.first-name": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "Starting with the name they go by is the plan's; that for a code this is the owner's label, and names then stay apart, is added"
+        },
+        "uncertainty": {
+          "value": "medium",
+          "why": "A label once meant for the owner becomes a name others see; a neutral start or asking for a name were not weighed"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "People and chat clients see it; the owner can rename, but only after it has shown"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "What people see of each other is the reviewer's"
+        }
+      },
+      "specialist": null,
+      "level": "review",
+      "route": "reviewer",
+      "step": 3
+    },
+    "entities.person.definitions.own-tenancy-group": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "from-solution",
+          "requirements": [
+            "framework-runtime:requirements.memberships.invited-people-only"
+          ],
+          "why": "It only names the group each person has"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A plain definition"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Nothing turns on the wording"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Nothing to decide"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "entities.service-access.rules.works-where-they-are": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "from-solution",
+          "requirements": [
+            "framework-runtime:requirements.memberships.current-groups-in-token",
+            "framework-runtime:requirements.memberships.owner-manages"
+          ],
+          "why": "The default group, who changes it and the fall back are the plan's and security's"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the conditions on the default"
+        },
+        "impact": {
+          "value": "high",
+          "why": "It decides which group new things go to"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "What the owner gets and sees on the admin page is always the reviewer's"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "entities.service-role": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "specialist",
+          "why": "Security decided SCRIPT and marking; the label, the identity and leaving CHAT out follow the plan and conditions or are added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A role of one service is another than the same name elsewhere, as the conditions have it"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Labels are easy to change"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "The security specialist decides this alone"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "entities.given-role": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "Giving and taking roles is the plan's; an admin keeping but not getting them, and the label, are added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Matches the conditions on roles"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to change"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "It shapes what the owner can look up or do, but little is added"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "entities.invite.rules.gives-only-new-services": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "from-solution",
+          "requirements": [
+            "framework-runtime:requirements.memberships.invited-people-only"
+          ],
+          "why": "Changing nothing at a usable service and what a new one gets are the plan's"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the conditions on invites"
+        },
+        "impact": {
+          "value": "high",
+          "why": "It decides what an invite can change for someone already in"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "What the owner gets and sees on the admin page is always the reviewer's"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "schema.Query.serviceRole": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "Reading one by ID, undeclared ones included, is added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "An ordinary read"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to change"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "It shapes what the owner can look up or do, but little is added"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "schema.Query.serviceRoles": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "Picking from declared roles is the plan's; the filter, order and page size are added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "An ordinary list"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to change"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "It shapes what the owner can look up or do, but little is added"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "schema.Query.givenRole": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "Reading one by ID is added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "An ordinary read"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to change"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "It shapes what the owner can look up or do, but little is added"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "schema.Query.givenRoles": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "Seeing who has which role is the plan's; the filter and listing undeclared ones are added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "An ordinary list"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to change"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "It shapes what the owner can look up or do, but little is added"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "schema.Mutation.changeTenantId": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "why": "Security decided it is safe as written, for any group at any time"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "The text says what stops being visible and how to undo it"
+        },
+        "impact": {
+          "value": "high",
+          "why": "It changes what data a group's people see"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "The security specialist decides this alone"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "schema.Mutation.changeUserId": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "why": "Security decided it, and that the text warns about what the new ID carries"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "The text has the warning"
+        },
+        "impact": {
+          "value": "high",
+          "why": "It changes what a person is tied to in every service"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "The security specialist decides this alone"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "schema.Mutation.putInTenancyGroup": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "Who may be put in, the default and the limit are the plan's and security's; one service a call and a repeat changing nothing are added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "The text says both and names the operation that changes the default"
+        },
+        "impact": {
+          "value": "low",
+          "why": "A way to pick several services could be added later"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "What the owner gets and sees on the admin page is always the reviewer's"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "schema.Mutation.removeFromTenancyGroup": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "Taking a person out and falling back to their own group are set; one service a call is added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Mirrors putting them in"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to extend later"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "It shapes what the owner can look up or do, but little is added"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "schema.Mutation.changeDefaultTenancyGroup": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "from-solution",
+          "requirements": [
+            "framework-runtime:requirements.memberships.owner-manages"
+          ],
+          "why": "The owner choosing where someone works is the plan's"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "It refuses any group they aren't in"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "It decides where new things go"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "What the owner gets and sees on the admin page is always the reviewer's"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "schema.Mutation.giveRole": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "specialist",
+          "why": "Security decided what it takes and refuses; a repeat changing nothing is added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "An ordinary repeat rule"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to change"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "The security specialist decides this alone"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "schema.Mutation.takeRoleAway": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "Taking a role away is the plan's; that it works for an admin is added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Taking away never gives anything"
+        },
+        "impact": {
+          "value": "low",
+          "why": "The owner can give it again"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "It shapes what the owner can look up or do, but little is added"
         }
       },
       "specialist": null,

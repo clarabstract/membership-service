@@ -1,50 +1,99 @@
 # Where each item of the spec came from. See the spec-component skill's
 # SKILL.md, "Provenance record". The owner finished their review of the
 # draft on 2026-12-25. Two follow-up reviews changed details after that.
+# The contract was changed on 2026-12-27 for the plan with a tenancy group
+# for each person.
 schema:
   origin: own
-  added: >-
-    the role OWNER; CHAT may do nothing; which provider an account signs in with is answered by resolveSignIn and not by an operation of its own, because the Action needs only the write scope and a query would need the read scope; its credential gets both for now, as the deployment setup can't give write alone, and read reaches nothing because every query is for OWNER only
+  added: the role OWNER; CHAT may do nothing; which provider an account signs in
+    with is answered by resolveSignIn and not by an operation of its own,
+    because the Action needs only the write scope and a query would need the
+    read scope; its credential gets both for now, as the deployment setup can't
+    give write alone, and read reaches nothing because every query is for OWNER
+    only; a tenancy group, a person and their access to a service each show a
+    version number, so that an edit made from an old copy can be refused
+  title: "Of two edits at once, the later is refused"
+  gets: When you change a name, an ID or a role on a page that has gone stale, you
+    are told so, and nothing newer is overwritten.
+  costs: A refused edit isn't saved, so you reload and make it again. Removals,
+    and giving or taking away other roles, aren't checked. This service can't be
+    built until the new command runner, waiting for your approval, is built.
+  alternative:
+    text: Leave the version numbers out for now.
+    gets: It can be built on the runner in use today, as far as this part goes.
+    costs: The later of two edits silently wins. With you as the only owner that
+      takes two open tabs, so it would be rare. Adding the numbers later means
+      changing three tables and the admin page.
 entities.tenancy-group:
-  origin: own
-  added: >-
-    there is one at most and the owner makes it; the format of a name, never looser than the token's check of it: 1 to 64 long as JavaScript counts it, at least one letter, number, punctuation mark or symbol, and no invisible blanks at all; kept for good
+  origin: specialist
+  specialist: security
+  decision: names may hold combining marks after a letter; the tenant ID is
+    separate and shows beside the name; a curly apostrophe is saved straight;
+    groups are kept
+  why: "names in Hindi, Thai and similar scripts can't be written without marks,
+    and a name decides nothing: only the ID is checked"
+  checked:
+    - entities.tenancy-group.properties.name
+    - entities.tenancy-group.rules.made-with-its-person
+  date: 2026-12-27
 entities.tenancy-group.rules.chosen-id:
-  origin: own
-  added: >-
-    the ID is chosen when the group is made and never after
+  origin: specialist
+  specialist: security
+  decision: >-
+    any group's tenant ID can be changed at any time; no two groups have the
+    same one, a removed person's included; earlier IDs aren't reserved; the ID
+    of the tenant this service works in is refused
+  why: >-
+    only the owner can run it, and can open any group to anyone already;
+    reserving an ID would block putting a wrong move right; the reserved tenant
+    is refused because groups become this service's tenants later
+  checked:
+    - schema.Mutation.changeTenantId
+  date: 2026-12-27
 entities.person.rules.own-id:
-  origin: own
-  added: >-
-    no two waiting invites may be to give the same ID
+  origin: specialist
+  specialist: security
+  decision: >-
+    any person's user ID can be changed at any time; no two people have the same
+    one, a removed one included; earlier IDs aren't reserved
+  why: >-
+    only the owner can run it, and can open any group to anyone already;
+    reserving an ID would block putting a wrong move right
+  checked:
+    - schema.Mutation.changeUserId
+  date: 2026-12-27
 entities.person.rules.invited-only:
   origin: own
   added: >-
     a sign-in that is refused changes nothing at all
-entities.person.rules.in-the-group:
-  origin: own
-  added: >-
-    a person who may use no service any more stays in the group until removed
 entities.person.rules.keeps-a-way-in:
   origin: own
   added: >-
     it holds for a removed person too
 entities.person.rules.removal-ends-waiting:
-  origin: own
-  added: >-
-    an address that was let go of isn't the person's any more, so an invite for it still waits
+  origin: specialist
+  specialist: security
+  decision: >-
+    removal also withdraws every waiting invite that names the person's own
+    group, and does all of it again for someone removed already; an invite for
+    an address let go of is somebody else's and still waits
+  why: >-
+    removal is the emergency lever, so it closes what was open
+  checked:
+    - schema.Mutation.removePerson
+  date: 2026-12-27
 entities.membership:
   origin: own
   added: >-
-    nothing beyond the plan but the label
+    only for a service the person may use; it ends with their access to the
+    service and doesn't come back with it; being in one's own group has no
+    record
 entities.service:
   origin: own
   added: >-
-    a service is never removed; one whose audience changes is another service; the audience is up to 500 characters without white space; two may have the same name
-entities.invite.rules.group-first:
-  origin: own
-  added: >-
-    an invite needs the tenancy group to exist
+    a service is never removed; one whose audience changes is another service;
+    the audience is up to 500 characters without white space; two may have the
+    same name
 schema.Query.services:
   origin: own
   added: >-
@@ -60,7 +109,7 @@ schema.Query.tenancyGroup:
 schema.Query.tenancyGroups:
   origin: own
   added: >-
-    a list although there is one at most, so that the admin page can show it
+    removed people's groups are listed; pages of at most 100
 schema.Query.person:
   origin: own
   added: >-
@@ -84,7 +133,7 @@ schema.Query.membership:
 schema.Query.memberships:
   origin: own
   added: >-
-    the filter
+    the filters; that everyone is in their own group isn't listed
 schema.Query.serviceAccess:
   origin: own
   added: >-
@@ -110,13 +159,15 @@ schema.Query.accountCodes:
   added: >-
     the filters
 schema.Mutation.makeServiceKnown:
-  origin: own
-  added: >-
-    the last name given wins; the format of both values
-schema.Mutation.createTenancyGroup:
-  origin: own
-  added: >-
-    the owner makes the group once, rather than finding one there; refused when there is one
+  origin: specialist
+  specialist: security
+  decision: a call that would change nothing is answered with the error
+    ServiceAlreadyKnown and nothing is written; it is marked idempotent so that
+    no key is offered; a declared role CHAT is passed over
+  why: a row for each sign-in would fill the database
+  checked:
+    - schema.Mutation.recordVerifiedAddress
+  date: 2026-12-27
 schema.Mutation.renameTenancyGroup:
   origin: own
   added: >-
@@ -124,19 +175,37 @@ schema.Mutation.renameTenancyGroup:
 schema.Mutation.addPersonByAddress:
   origin: own
   added: >-
-    refused while an invite for the address waits, and until there is a tenancy group; a service given twice is bad input; personId works for anyone and not only the owner, and goes unused for a sign-in that is known
+    refused while an invite for the address waits; a service given twice is bad
+    input, and so are other roles for an admin; it no longer takes the ID of an
+    account, which changeUserId sets afterwards
 schema.Mutation.createInviteCode:
   origin: own
-  added: >-
-    replacedInvite; a service given twice is bad input; intendedFor is only a label for the owner, and on an invite by address it holds the address; declared destructive, because it ends the code it replaces; a repeat replaces the waiting code, so that no idempotency key row ever holds a code; the idempotent mark is there for that, although a repeat gives another code
+  added: replacedInvite; a service given twice is bad input, and so are other
+    roles for an admin; intendedFor decides nothing about who gets in, but
+    becomes the name the person goes by and, when it fits, the first name of
+    their tenancy group, which others are shown; on an invite by address it
+    holds the address; declared destructive, because it ends the code it
+    replaces; a repeat replaces the waiting code, whatever its roles and tenancy
+    group, so that no idempotency key row ever holds a code; the idempotent mark
+    is there for that, although a repeat gives another code
+  title: An invite code's label names both the person and their group
+  gets: One box to fill in for each code, and both have a name at once.
+  costs: You see the person's name, and everyone in their group and their chat
+    clients see the group's. Renaming one doesn't rename the other, so a label
+    you regret takes two changes.
+  alternative:
+    text: A second box for the name others see, with the label kept for you.
+    gets: You can write what you like in the label.
+    costs: Two boxes to fill in for every code.
 schema.Mutation.withdrawInvite:
   origin: own
   added: >-
     one operation for codes and addresses
 schema.Mutation.createAccountCode:
   origin: own
-  added: >-
-    declared idempotent and destructive for the same reasons as createInviteCode; one can be made for a removed person
+  added: declared idempotent and destructive for the same reasons as
+    createInviteCode; one can be made for a removed person, and it works once
+    they may use a service again
 schema.Mutation.withdrawAccountCode:
   origin: own
   added: >-
@@ -144,32 +213,72 @@ schema.Mutation.withdrawAccountCode:
 schema.Mutation.renamePerson:
   origin: own
   added: >-
-    the whole operation: the plan has a name on the profile but doesn't say who changes it
+    the whole operation: the plan has a name on the profile but doesn't say who
+    changes it
 schema.Mutation.changeServiceRole:
   origin: own
   added: >-
     a service may be left with no admin
 schema.Mutation.allowService:
   origin: own
-  added: >-
-    it is also how the owner lets a removed person back in, into that one service; a person who may use the service keeps the role they have
+  added: it is also how the owner lets a removed person back in, into that one
+    service; a person who may use the service keeps the role they have; other
+    roles and other people's groups they had before don't come back
+  title: Letting a removed person into one service brings them back
+  gets: One step does both. They come back as the same person, with their own
+    things, into that service only.
+  costs: The list you pick from shows a name and a joining date, not that you
+    removed them, so a slip could bring someone back. Every way they had to sign
+    in works again, one in the wrong hands too.
+  alternative:
+    text: A separate "let back in" step before you can give them any service.
+    gets: You can't bring someone back by picking the wrong name.
+    costs: One more step each time you bring someone back, which should be rare.
+      Their old ways to sign in work again then too, and an invite code still
+      brings them back without it.
 schema.Mutation.removeServiceAccess:
-  origin: own
-  added: >-
-    out of their last service, a person stays in the tenancy group
+  origin: specialist
+  specialist: security
+  decision: others stay in the person's own group there, and waiting invites
+    naming it still work; the person leaves other people's groups there, and
+    isn't removed
+  why: taking the others out would cut people off their own work, and this is the
+    ordinary operation, not the emergency lever
+  checked:
+    - schema.Mutation.removePerson
+  date: 2026-12-27
 schema.Mutation.removePerson:
-  origin: own
-  added: >-
-    nothing beyond the plan but that invite codes aren't tied to a person, and that an invite for an address let go of still waits
+  origin: specialist
+  specialist: security
+  decision: their own group stays with whoever is in it; invites that name it are
+    withdrawn; for someone removed already it answers with them and withdraws
+    what waits by then; invite codes aren't tied to a person; the group can
+    still be named afterwards, on a new invite or by hand, and the text says so
+  why: removal is the emergency lever, so it closes what was open without the
+    owner having to remember it
+  checked:
+    - entities.person.rules.removal-ends-waiting
+    - entities.tenancy-group.rules.made-with-its-person
+  date: 2026-12-27
 schema.Mutation.recordVerifiedAddress:
-  origin: own
-  added: >-
-    it answers with the record and has no refusal of its own
+  origin: specialist
+  specialist: security
+  decision: >-
+    recording one again is answered with the error AddressAlreadyVerified and
+    nothing is written; one new row for each verified address of a stranger's
+    sign-in is accepted
+  why: >-
+    each row needs a message of ours answered
+  checked:
+    - entities.address-verification
+  date: 2026-12-27
 entities.invite.rules.google-only:
   origin: specialist
   specialist: security
-  decision: an awaited Google address matches only a Google sign-in whose address Google vouches for
-  why: "an address from another kind of login, or one only we verified, isn't proof of the Google account the owner meant"
+  decision: an awaited Google address matches only a Google sign-in whose address
+    Google vouches for
+  why: "an address from another kind of login, or one only we verified, isn't
+    proof of the Google account the owner meant"
   checked:
     - "membership-service-security-2 condition 1"
   date: 2026-12-24
@@ -184,8 +293,10 @@ entities.invite.rules.code-hard-to-guess:
 entities.person.definitions.provider-for-address:
   origin: specialist
   specialist: security
-  decision: "a removed person's provider is named too, and nothing says that they were removed"
-  why: "only someone who proved they hold the address hears it, and an earlier accepted risk covers it"
+  decision: "a removed person's provider is named too, and nothing says that they
+    were removed"
+  why: "only someone who proved they hold the address hears it, and an earlier
+    accepted risk covers it"
   checked:
     - "entities.person.definitions.provider-for-address"
     - "schema.Mutation.resolveSignIn"
@@ -194,8 +305,11 @@ entities.person.definitions.provider-for-address:
 entities.sign-in-method:
   origin: specialist
   specialist: security
-  decision: "a sign-in that was taken off, or a removed person's, stays held for that person for good and nothing puts it back; a provider under oauth2 is named with that prefix"
-  why: "it closes ban evasion and can be loosened later; without the prefix another connection could pass for Google"
+  decision: "a sign-in that was taken off, or a removed person's, stays held for
+    that person for good and nothing puts it back; a provider under oauth2 is
+    named with that prefix"
+  why: "it closes ban evasion and can be loosened later; without the prefix
+    another connection could pass for Google"
   checked:
     - "entities.sign-in-method"
     - "framework-runtime:requirements.memberships.several-ways-to-sign-in"
@@ -203,8 +317,11 @@ entities.sign-in-method:
 entities.account-code:
   origin: specialist
   specialist: security
-  decision: "an account code adds only a sign-in that belongs to nobody and never puts one back; it is refused while an invite waits for an address once let go of from its person"
-  why: "the plan says the first; joining a new holder's sign-in to the old account is for good, while a refusal can be tried again"
+  decision: "an account code adds only a sign-in that belongs to nobody and never
+    puts one back; it is refused while an invite waits for an address once let
+    go of from its person"
+  why: "the plan says the first; joining a new holder's sign-in to the old account
+    is for good, while a refusal can be tried again"
   checked:
     - "entities.account-code.rules.only-a-new-way"
     - "framework-runtime:requirements.memberships.several-ways-to-sign-in"
@@ -212,8 +329,11 @@ entities.account-code:
 entities.invite.rules.address-ends-waiting:
   origin: specialist
   specialist: security
-  decision: "the invite is used for the person when their own Google sign-in brings the address, not with an account code and not for a removed person; otherwise it is withdrawn"
-  why: "it gives that Google account only what the owner gave it, whichever way the person got in first"
+  decision: "the invite is used for the person when their own Google sign-in
+    brings the address, not with an account code and not for a removed person;
+    otherwise it is withdrawn"
+  why: "it gives that Google account only what the owner gave it, whichever way
+    the person got in first"
   checked:
     - "entities.invite.rules.address-ends-waiting"
     - "schema.Mutation.useSignInCode"
@@ -221,8 +341,11 @@ entities.invite.rules.address-ends-waiting:
 entities.invite.rules.not-for-last-holder:
   origin: specialist
   specialist: security
-  decision: "an invite for an address that was let go of is never used for any person it was ever let go from, and the address goes back to none of them while it waits, by an account code either"
-  why: "otherwise a former holder could take the address back and lock the new one out"
+  decision: "an invite for an address that was let go of is never used for any
+    person it was ever let go from, and the address goes back to none of them
+    while it waits, by an account code either"
+  why: "otherwise a former holder could take the address back and lock the new one
+    out"
   checked:
     - "schema.Mutation.releaseAddress"
     - "schema.Mutation.resolveSignIn"
@@ -240,28 +363,40 @@ entities.address-verification.definitions.verified-address:
 entities.invite.rules.readmits-nobody:
   origin: own
   added: >-
-    an invite by address never lets a removed person back in, and an invite code does, as the same person
+    an invite by address never lets a removed person back in, and an invite code
+    does, as the same person
   specialist-review:
     specialist: security
     outcome: cant-decide
-    why: "two reviews of equal standing differ: one lets an invite code bring a removed person back as the same person, since they could use it as a new person anyway; the other lets only the owner do it, since a leftover code would undo the removal"
+    why: "two reviews of equal standing differ: one lets an invite code bring a
+      removed person back as the same person, since they could use it as a new
+      person anyway; the other lets only the owner do it, since a leftover code
+      would undo the removal"
     date: 2026-12-24
 entities.person:
   origin: own
   added: >-
-    the label, by name and when they joined; the name starts as what the invite was made out to, so it can be an address; the format of a name; a removed person is one with no default tenancy group; the inviter is empty when the owner invited them; erasing would replace the name
+    the label, by name and when they joined; the name starts as what the invite
+    was made out to, so it can be an address; the format of a name; whether they
+    are removed is a status of its own; the inviter is empty when the owner
+    invited them; erasing would replace the name
 entities.invite:
   origin: own
   added: >-
-    codes and awaited addresses are one entity; one waiting invite per address; a code says who it is for, and a new one for the same person and services takes its place; who used it and when; erasing would replace who it is for
+    codes and awaited addresses are one entity; one waiting invite per address;
+    a code says who it is for, and a new one for the same person and services
+    takes its place, whatever the roles and tenancy group; who used it and when;
+    erasing would replace who it is for
 entities.service-access:
   origin: own
   added: >-
-    the label; member is the role when none is given, on the operations and inputs too
+    the label and the words of standing; member is the role when none is given,
+    on the operations and inputs too
 finding:password-vouch-not-refused:
   origin: specialist
   specialist: security
-  decision: upheld; a provider's vouching never counts for a password sign-in, and the service ignores the flag instead of refusing the call
+  decision: upheld; a provider's vouching never counts for a password sign-in, and
+    the service ignores the flag instead of refusing the call
   why: condition 12 then doesn't rest on one flag from the caller
   checked:
     - spec/schema.draft.graphql
@@ -271,7 +406,8 @@ finding:password-vouch-not-refused:
 finding:code-discards-address-invite:
   origin: specialist
   specialist: security
-  decision: upheld; with an invite code the waiting address invite is used as if just before the code, with an account code it is withdrawn
+  decision: upheld; with an invite code the waiting address invite is used as if
+    just before the code, with an account code it is withdrawn
   why: it gives that Google account only what the owner gave it
   checked:
     - spec/schema.draft.graphql
@@ -281,7 +417,9 @@ finding:code-discards-address-invite:
 finding:discord-provider-may-read-oauth2:
   origin: specialist
   specialist: security
-  decision: upheld; for a subject under oauth2 the provider is everything before the second bar, so Discord is oauth2|discord; look at a real one before Discord goes live
+  decision: upheld; for a subject under oauth2 the provider is everything before
+    the second bar, so Discord is oauth2|discord; look at a real one before
+    Discord goes live
   why: without the prefix a connection named google-oauth2 would pass for Google
   checked:
     - spec/schema.draft.graphql
@@ -291,7 +429,8 @@ finding:discord-provider-may-read-oauth2:
 finding:sign-in-audience-source-unsaid:
   origin: specialist
   specialist: security
-  decision: upheld; both operations say that the audience and the sign-in come from the issuer's own record and never from the request
+  decision: upheld; both operations say that the audience and the sign-in come
+    from the issuer's own record and never from the request
   why: an answer for one service on a token for another would let someone in
   checked:
     - spec/schema.draft.graphql
@@ -301,8 +440,10 @@ finding:sign-in-audience-source-unsaid:
 finding:live-account-address-cannot-be-freed:
   origin: specialist
   specialist: security
-  decision: true, but no change now; addresses are let go of for removed people only, and the contract goes ahead on the plan as it stands
-  why: the owner has a way round it, it is no way in, and it can be added later without breaking anything
+  decision: true, but no change now; addresses are let go of for removed people
+    only, and the contract goes ahead on the plan as it stands
+  why: the owner has a way round it, it is no way in, and it can be added later
+    without breaking anything
   checked:
     - spec/schema.draft.graphql
     - spec/entities
@@ -311,7 +452,9 @@ finding:live-account-address-cannot-be-freed:
 schema.Mutation.endSignInMethod:
   origin: specialist
   specialist: security
-  decision: "a sign-in taken off is never put back; a last one in the wrong hands is handled by removing the person, and the text says it gets in again until another is added"
+  decision: "a sign-in taken off is never put back; a last one in the wrong hands
+    is handled by removing the person, and the text says it gets in again until
+    another is added"
   why: "acceptable for now, as long as the owner is told"
   checked:
     - "schema.Mutation.endSignInMethod"
@@ -320,23 +463,29 @@ schema.Mutation.endSignInMethod:
 entities.address-verification:
   origin: own
   added: >-
-    the format of an address, at most 254 characters with one @, no white space and, as security decided on 2026-12-25, no invisible or direction characters; kept also for a sign-in that never got in, until the owner lets go of the address; recording one again keeps the first time
+    the format of an address, at most 254 characters with one @, no white space
+    and, as security decided on 2026-12-25, no invisible or direction
+    characters; kept also for a sign-in that never got in, until the owner lets
+    go of the address; recording one again keeps the first time
 entities.person-address:
   origin: own
   added: >-
-    an address is a record of its own, kept as let go after the owner lets go of it; lower case by Unicode's own mapping and otherwise exact, as security condition 3 has it; it stays when the way to sign in that brought it is taken off; the loser of a race is treated as if it had been taken before
+    an address is a record of its own, kept as let go after the owner lets go of
+    it; lower case by Unicode's own mapping and otherwise exact, as security
+    condition 3 has it; it stays when the way to sign in that brought it is
+    taken off; the loser of a race is treated as if it had been taken before
 entities.invite.definitions.services-opened:
   origin: own
   added: >-
-    nothing a caller sees: it says what the field Invite.services holds, because the runner starts no service whose schema has an entity field that the entity doesn't list
+    nothing a caller sees: it says what the field Invite.services holds, because
+    the runner starts no service whose schema has an entity field that the
+    entity doesn't list
 entities.invited-service:
   origin: own
   added: >-
-    a service that an invite opens, with its role, is a record of its own; none is added, changed or taken away once the invite is made
-entities.tenancy-group.rules.removed-only-unused:
-  origin: own
-  added: >-
-    the group can be removed, but only until the first invite is made, whatever became of that invite
+    a service that an invite opens, with its role, is a record of its own; none
+    is added, changed or taken away once the invite is made; the words of
+    standing
 schema.Query.personAddress:
   origin: own
   added: >-
@@ -345,18 +494,18 @@ schema.Query.personAddresses:
   origin: own
   added: >-
     the filter; those that were let go of are listed
-schema.Mutation.removeTenancyGroup:
-  origin: own
-  added: >-
-    the whole operation, so that a missing or mistyped ID can be put right before the first invite
 schema.Mutation.releaseAddress:
   origin: own
   added: >-
-    it takes the address by its own ID; the address stays on the list, let go; one that was let go of already is refused as such, its person removed or not; the advice to withdraw a waiting invite before giving the address back
+    it takes the address by its own ID; the address stays on the list, let go;
+    one that was let go of already is refused as such, its person removed or
+    not; the advice to withdraw a waiting invite before giving the address back
   specialist-review:
     specialist: security
     outcome: decided
-    decision: "only the address is let go of and the sign-ins stay bound; what our message verified of it for that person is removed, so an old check can't bring it back"
+    decision: "only the address is let go of and the sign-ins stay bound; what our
+      message verified of it for that person is removed, so an old check can't
+      bring it back"
     why: "a check from years ago would let the last holder take the address back"
     checked:
       - "schema.Mutation.releaseAddress"
@@ -365,11 +514,15 @@ schema.Mutation.releaseAddress:
 schema.Mutation.resolveSignIn:
   origin: own
   added: >-
-    addressUnverified in the answer, true when the address isn't verified for this sign-in, whoever has it, as security decided on 2026-12-25; the person gets in either way and nothing says they have to be asked
+    addressUnverified in the answer, true when the address isn't verified for
+    this sign-in, whoever has it, as security decided on 2026-12-25; the person
+    gets in either way and nothing says they have to be asked
   specialist-review:
     specialist: security
     outcome: decided
-    decision: "providerVouches is relied on, but not for a password; audience and sign-in come from the issuer's record; the address match stays inside InviteNeeded"
+    decision: "providerVouches is relied on, but not for a password; audience and
+      sign-in come from the issuer's record; the address match stays inside
+      InviteNeeded"
     why: "conditions 6, 9 and 15 hold, and the Action needs no read scope"
     checked:
       - "schema.Mutation.resolveSignIn"
@@ -378,11 +531,15 @@ schema.Mutation.resolveSignIn:
 schema.Mutation.useSignInCode:
   origin: own
   added: >-
-    addressUnverified in the answer, meaning what it does in resolveSignIn, as security changed it on 2026-12-25; a typed code may hold any white space and any dash, which the owner agreed to on 2026-12-25 ("yes thats fine")
+    addressUnverified in the answer, meaning what it does in resolveSignIn, as
+    security changed it on 2026-12-25; a typed code may hold any white space and
+    any dash, which the owner agreed to on 2026-12-25 ("yes thats fine")
   specialist-review:
     specialist: security
     outcome: decided
-    decision: "a sign-in without a verified address hears that before the code is read, and every refusal after it is one CodeRefused; an address invite it could use goes with an invite code"
+    decision: "a sign-in without a verified address hears that before the code is
+      read, and every refusal after it is one CodeRefused; an address invite it
+      could use goes with an invite code"
     why: "neither answer says anything about the code"
     checked:
       - "schema.Mutation.useSignInCode"
@@ -399,8 +556,11 @@ schema.Query.invitedServices:
 finding:deploy-steps-leave-action-read-only:
   origin: specialist
   specialist: security
-  decision: upheld; the README tells the owner to set script.access to read-and-write; the setup learns write alone after the first deployment, or before any query here allows SCRIPT
-  why: with SCRIPT as its only role the read scope reaches no stored record, so write alone would be a second wall and closes no hole that is open today
+  decision: upheld; the README tells the owner to set script.access to
+    read-and-write; the setup learns write alone after the first deployment, or
+    before any query here allows SCRIPT
+  why: with SCRIPT as its only role the read scope reaches no stored record, so
+    write alone would be a second wall and closes no hole that is open today
   checked:
     - schema
     - schema.Mutation.resolveSignIn
@@ -411,3 +571,137 @@ finding:code-read-with-other-dashes:
   quote: yes thats fine
   date: 2026-12-25
   of: _z0ISG0OkjsxvnvX
+entities.tenancy-group.rules.made-with-its-person:
+  origin: specialist
+  specialist: security
+  decision: >-
+    a removed person's own group stays, and so does everyone else in it
+  why: >-
+    taking the others out would cut them off from their own work and is hard to
+    undo
+  checked:
+    - schema.Mutation.removePerson
+  date: 2026-12-27
+entities.tenancy-group.rules.first-name:
+  origin: own
+  added: the name comes from the person's name here, which for someone added by
+    address is the address, so theirs starts as "Group " and the tenant ID; the
+    neutral name follows a changed tenant ID; the two names don't follow each
+    other
+  title: An invite code's label becomes a group name others see
+  gets: Most people's groups have a readable name from the first sign-in, and you
+    type nothing extra.
+  costs: A private note such as "Ben who owes me money" is shown to Ben,
+    everyone in their group and their chat clients. An email address, a comma,
+    brackets or over 40 characters makes the group start as "Group" and a long
+    ID.
+  alternative:
+    text: A second box on the invite, for the name others see.
+    gets: The note stays yours alone.
+    costs: You fill in two boxes for every code. It is a small change to the
+      contract and the admin page, as neither is built yet.
+entities.person.definitions.own-tenancy-group:
+  origin: from-solution
+  requirements:
+    - framework-runtime:requirements.memberships.invited-people-only
+entities.service-access.rules.works-where-they-are:
+  origin: from-solution
+  requirements:
+    - framework-runtime:requirements.memberships.current-groups-in-token
+    - framework-runtime:requirements.memberships.owner-manages
+entities.service-role:
+  origin: specialist
+  specialist: security
+  decision: >-
+    SCRIPT can be given to a member when the service declares it; a role the
+    service stops declaring is marked and never removed
+  why: >-
+    scripts sign in as a person and need it; this service's own roles can never
+    be given
+  checked:
+    - schema.Mutation.giveRole
+  date: 2026-12-27
+entities.given-role:
+  origin: own
+  added: >-
+    an admin can't be given one, only keep those they had; the label
+entities.invite.rules.gives-only-new-services:
+  origin: from-solution
+  requirements:
+    - framework-runtime:requirements.memberships.invited-people-only
+schema.Query.serviceRole:
+  origin: own
+  added: >-
+    read by ID, one no longer declared included
+schema.Query.serviceRoles:
+  origin: own
+  added: >-
+    the filter; only those declared now; pages of at most 100
+schema.Query.givenRole:
+  origin: own
+  added: >-
+    read by ID
+schema.Query.givenRoles:
+  origin: own
+  added: >-
+    the filter; those no longer declared are listed
+schema.Mutation.changeTenantId:
+  origin: specialist
+  specialist: security
+  decision: >-
+    safe as written: any group, at any time, and what is under the old ID isn't
+    moved
+  why: >-
+    only the owner can run it, and can open any group to anyone already
+  checked:
+    - entities.tenancy-group.rules.chosen-id
+  date: 2026-12-27
+schema.Mutation.changeUserId:
+  origin: specialist
+  specialist: security
+  decision: >-
+    any person, at any time; the text says that they are then tied to what was
+    recorded under the new ID by somebody who had it before
+  why: >-
+    it matters where a service decides by the user ID
+  checked:
+    - entities.person.rules.own-id
+  date: 2026-12-27
+schema.Mutation.putInTenancyGroup:
+  origin: own
+  added: >-
+    one service for each call; someone who is in it already keeps where they
+    work; refused for a service they may not use
+schema.Mutation.removeFromTenancyGroup:
+  origin: own
+  added: >-
+    one service for each call
+schema.Mutation.changeDefaultTenancyGroup:
+  origin: from-solution
+  requirements:
+    - framework-runtime:requirements.memberships.owner-manages
+schema.Mutation.giveRole:
+  origin: specialist
+  specialist: security
+  decision: >-
+    it takes the record of the person in the service, and refuses a role of
+    another service, one no longer declared, and an admin
+  why: >-
+    so that a pick from the wrong service gives nothing
+  checked:
+    - entities.given-role
+    - entities.service-role
+  date: 2026-12-27
+schema.Mutation.takeRoleAway:
+  origin: own
+  added: >-
+    it works for an admin too
+finding:invite-made-for-removed-persons-group:
+  origin: specialist
+  specialist: security
+  decision: no rule changes; removePerson says that the group can still be named afterwards, on a new invite or with putInTenancyGroup
+  why: the owner may want someone else to join a group that others still use, and has to choose it on purpose
+  checked:
+    - schema.Mutation.removePerson
+  date: 2026-12-27
+  of: LOwt9D0phhKQWg0T
