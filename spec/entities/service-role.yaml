@@ -1,0 +1,39 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: service-role
+description: >
+  One role that a service declares, for the owner to pick from. It is
+  known because the membership Action says which roles the service
+  has. CHAT is never one, because every member has it. What a role
+  allows is the service's own business.
+identity:
+  same-when: >
+    Two are the same when they are of the same service and
+    {properties.name} is the same, character for character, also when
+    the service stopped declaring it in between. AUDITOR in one
+    service is another role than AUDITOR in another.
+  referred-to-as: >
+    By name and service: "AUDITOR in Wishlist".
+  serves:
+    - framework-runtime:requirements.memberships.owner-manages
+label: "{properties.name} in {properties.service}"
+properties:
+  service:
+    type: entities.service
+    required: true
+    changeable: false
+  name:
+    type: short-text
+    required: true
+    changeable: false
+    limits:
+      format: >
+        1 to 64 characters: ASCII letters, digits and "_", the first
+        a letter; not CHAT
+  declared:
+    meaning: >
+      whether it was in the last list of roles the membership Action
+      gave for the service; it decides only what the owner can pick
+      and what is marked "(no longer declared)"
+    type: yes-no
+    required: true
+    set-by: system

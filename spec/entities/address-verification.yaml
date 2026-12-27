@@ -46,7 +46,7 @@ properties:
       format: >
         at most 254 characters with one @, at least one character on
         both sides of it and no white space; and none of the
-        characters that {entities.tenancy-group.properties.name}
+        characters that {entities.person.properties.name}
         forbids, nor a joiner or variation selector
     sensitivity: personal
     sensitivity-category: contact

@@ -2,8 +2,9 @@ format: https://github.com/clarabstract/spec-component/blob/v0.5/references/enti
 entity: invite
 description: >
   One way in for one person: a code they type, or a Google address
-  they sign in with. It says which services it opens. Only the owner
-  makes one. An invite is ended, never deleted.
+  they sign in with. It says which services it opens, and may name
+  one tenancy group to put them in there. Only the owner makes one.
+  An invite is ended, never deleted.
 synonyms: [invite code, awaited address]
 identity:
   same-when: >
@@ -14,9 +15,9 @@ identity:
 
     Two waiting invites by code are the same when
     {properties.intended-for} and the services they open are the
-    same, whatever the roles: a new one takes the place of the last,
-    which is withdrawn. So two people who go by the same name need a
-    different {properties.intended-for} each.
+    same, whatever the roles and the tenancy group: a new one takes
+    the place of the last, which is withdrawn. So two people who go
+    by the same name need a different {properties.intended-for} each.
   referred-to-as: >
     By who it is for: "the code for Rook from work".
 label: "{properties.intended-for}"
@@ -31,7 +32,7 @@ properties:
     changeable: false
     limits:
       format: >
-        for a code, as {entities.tenancy-group.properties.name}; for
+        for a code, as {entities.person.properties.name}; for
         an address, as
         {entities.address-verification.properties.address}
     sensitivity: personal
@@ -43,12 +44,13 @@ properties:
     required: true
     set-by: system
     changeable: false
-  person-id:
+  tenancy-group:
     meaning: >
-      the ID that the person it makes gets, when the owner chose
-      one, in the form every ID here has; empty when they get a new
-      one, and always for a code
-    type: short-text
+      somebody's tenancy group that the person it lets in is put in
+      as well, for the services it opens; there they can read
+      everything it already holds, and work in it by default; empty
+      when they get only their own
+    type: entities.tenancy-group
     changeable: false
   made-at:
     type: date-time
@@ -56,7 +58,9 @@ properties:
     set-by: system
     changeable: false
   lapses-at:
-    meaning: when it stops working, 30 days after it was made
+    meaning: >
+      when it stops working: 30 days after it was made, or 7 for a
+      code that names a tenancy group
     type: date-time
     required: true
     set-by: system
@@ -80,8 +84,9 @@ lifecycles:
       waiting: nobody has used it, and it still works
       used: it let someone in, and works for nobody else
       withdrawn: >
-        ended before anyone used it, by the owner or because its
-        address became somebody's
+        ended before anyone used it, by the owner, because its
+        address became somebody's, or because the person whose
+        tenancy group it names was removed
       lapsed: its time ran out before anyone used it
     transitions:
       accept-address:
@@ -103,7 +108,9 @@ lifecycles:
       lapse:
         from: states.waiting
         to: states.lapsed
-        after: 30 days after it was made
+        after: >
+          30 days after it was made, or 7 for a code that names a
+          tenancy group
         serves:
           - framework-runtime:requirements.memberships.invited-people-only
     final: [states.used, states.withdrawn, states.lapsed]
@@ -149,18 +156,27 @@ rules:
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.owner-manages
-  group-first:
+  gives-only-new-services:
     rule: >
-      One is made only once there is a tenancy group. The person it
-      lets in joins that one.
+      One changes nothing at a service the person may already use:
+      not their role, their other roles, their tenancy groups or
+      which one they work in. At each other service it opens, they
+      get at one moment what it says: the role, the other roles and,
+      when it names a tenancy group that isn't their own, a
+      {entities.membership} in it, as their
+      {entities.service-access.properties.default-tenancy-group}
+      there. One that was withdrawn or lapsed gives nothing.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.invited-people-only
+      - framework-runtime:requirements.memberships.current-groups-in-token
   code-kept-as-hash:
     rule: >
       A code is given out once, by the operation that makes it. What
       is kept can tell whether a typed code is right, and can't be
-      turned back into the code.
+      turned back into the code. No history holds
+      either, and nor does the record of who ran what: not the code
+      an operation answers with, and not one that was typed.
     serves:
       - framework-runtime:requirements.memberships.owner-manages
   code-hard-to-guess:
@@ -185,6 +201,7 @@ definitions:
     serves:
       - framework-runtime:requirements.memberships.invited-people-only
 history:
+  changes: true
   retention: >
     for as long as the membership service runs, so that who let whom
     in can always be followed

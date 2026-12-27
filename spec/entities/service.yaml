@@ -4,7 +4,7 @@ description: >
   One service that asks who its callers are, and that people can be
   let into. The membership Action makes it known the first time
   someone tries to sign in to it. Being known lets nobody in. A
-  service is never removed.
+  service is never removed. This service is never one of them.
 identity:
   same-when: >
     Two services are the same when their {properties.audience} is the
@@ -25,7 +25,7 @@ properties:
     type: short-text
     required: true
     limits:
-      format: as {entities.tenancy-group.properties.name}
+      format: as {entities.person.properties.name}
   audience:
     meaning: >
       the audience its tokens are issued for, such as

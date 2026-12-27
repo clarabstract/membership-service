@@ -1,0 +1,53 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+entity: given-role
+description: >
+  That the owner gave one person one other role in a service they may
+  use, besides what every member has. It counts while they are a
+  member there. While they are an admin it is kept and makes no
+  difference.
+synonyms: [other role]
+identity:
+  same-when: >
+    Two are the same when they are of the same person and the same
+    role, which is a role of one service.
+  referred-to-as: >
+    By role and person: "AUDITOR in Wishlist, given to Rook".
+label: "{properties.role}, given to {properties.person}"
+properties:
+  person:
+    type: entities.person
+    required: true
+    changeable: false
+  role:
+    type: entities.service-role
+    required: true
+    changeable: false
+rules:
+  picked-from-the-list:
+    rule: >
+      One is given only while the service declares the role, or by an
+      {entities.invite} made while it did. One that the service stops
+      declaring later stays until it is taken away.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.owner-manages
+      - framework-runtime:requirements.memberships.invited-people-only
+  members-only:
+    rule: >
+      Neither the owner nor an {entities.invite} gives one to an
+      admin of the service. A member who is made an admin keeps
+      theirs.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.owner-manages
+      - framework-runtime:requirements.memberships.invited-people-only
+  ends-with-access:
+    rule: >
+      When a person may no longer use a service, every one they have
+      there is removed at the same moment. Being let in again brings
+      none back.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.owner-manages
+history:
+  changes: true

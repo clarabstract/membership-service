@@ -1,13 +1,17 @@
 format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
 entity: service-access
-description: That one person may use one service, and as what.
+description: >
+  That one person may use one service, as what, and which tenancy
+  group they work in there unless they pick another.
 identity:
   same-when: >
     Two are the same when they are of the same person and the same
     service, whatever the role.
   referred-to-as: >
     By person and service: "Rook may use Wishlist".
-label: "{properties.person} may use {properties.service}"
+label: >
+  {properties.person} in {properties.service}:
+  {properties.standing}
 properties:
   person:
     type: entities.person
@@ -19,9 +23,52 @@ properties:
     changeable: false
   role:
     meaning: >
-      an admin gets every role the service declares when signed in on
-      its admin page, and a member doesn't
+      an admin has every role the service declares, and a member has
+      CHAT and each {entities.given-role} they have there
     type: one-of
     values: [admin, member]
     required: true
     default: member
+  default-tenancy-group:
+    meaning: >
+      the tenancy group they work in there when they name none: their
+      own, unless the owner chose another
+    type: entities.tenancy-group
+    required: true
+  standing:
+    meaning: >
+      {properties.role} and every {entities.given-role} they have
+      there, in words, so that whoever changes the record sees them
+    type: short-text
+    set-by: calculated
+    calculated:
+      rule: >
+        "member" or "admin", and nothing more when they have no
+        {entities.given-role} there. Otherwise that is followed by
+        ", also " and the names of those roles, in the order of their
+        ASCII codes, with ", " between them, each with
+        " (no longer declared)" right after it when its
+        {entities.service-role.properties.declared} is no. For an
+        admin, " when a member" then ends the whole.
+      examples:
+        - member
+        - "member, also AUDITOR, EDITOR (no longer declared)"
+        - admin
+        - "admin, also AUDITOR, EDITOR (no longer declared) when a
+          member"
+      when: always
+rules:
+  works-where-they-are:
+    rule: >
+      {properties.default-tenancy-group} is the person's own tenancy
+      group, or one they have a {entities.membership} in for this
+      service. It starts as their own, or as the one that the
+      {entities.invite} which let them into the service names. Only
+      the owner changes it. When they are taken out of the one it is,
+      it becomes their own at the same moment.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.current-groups-in-token
+      - framework-runtime:requirements.memberships.owner-manages
+history:
+  changes: true

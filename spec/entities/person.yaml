@@ -2,10 +2,12 @@ format: https://github.com/clarabstract/spec-component/blob/v0.5/references/enti
 entity: person
 description: >
   Someone the owner let in: one account, which is who they are to
-  every service. Its ID is the user ID in each of them. A person has
-  one or more ways to sign in. They are never deleted: removing one
-  ends their membership and their access to services, and keeps the
-  account, its ways to sign in, its addresses and who invited them.
+  every service. Its {properties.user-id} is the user ID in each. A
+  person has one or more ways to sign in and a tenancy group of their
+  own. They are never deleted: removing one ends their access to
+  services and their place in other people's tenancy groups, and
+  keeps the account, its ways to sign in, its addresses, its own
+  tenancy group and who invited them.
 synonyms: [account, umbrella account]
 identity:
   same-when: >
@@ -29,17 +31,29 @@ properties:
     required: true
     limits:
       format: >
-        as {entities.tenancy-group.properties.name}, though one that
-        began as an address may be longer
+        1 to 64 characters, counted as JavaScript counts the length
+        of a string, so that most emoji are two or more, once it is
+        in Unicode's form NFC and white space at either end is
+        taken off, which is how it is saved. It has no line or
+        paragraph break, control character or unpaired surrogate, no
+        text-direction mark or override, and no other invisible
+        character, the blanks U+115F, U+1160, U+2800, U+3164 and
+        U+FFA0 included, apart from the joiners and variation
+        selectors that some writing systems and emoji need. At least
+        one character is a letter, number, punctuation mark or
+        symbol. A name that breaks this is refused as bad input. One
+        that began as an address may be longer.
     sensitivity: personal
     sensitivity-category: name or contact
     untrusted: true
-  default-tenancy-group:
+  status:
+    type: lifecycles.status
+  user-id:
     meaning: >
-      the tenancy group they work in when they name none; empty
-      exactly when they were removed and not let back in
-    type: entities.tenancy-group
-    set-by: system
+      the ID that tokens and services know them by, in the form every
+      ID here has; at first a new one
+    type: short-text
+    required: true
   invite:
     meaning: the code or address that let them in at first
     type: entities.invite
@@ -59,14 +73,36 @@ properties:
     required: true
     set-by: system
     changeable: false
+lifecycles:
+  status:
+    starts: states.let-in
+    states:
+      let-in: they may be let into services
+      removed: >
+        the owner took them out altogether, and no sign-in of theirs
+        gets in anywhere
+    transitions:
+      remove:
+        from: states.let-in
+        to: states.removed
+        serves:
+          - framework-runtime:requirements.memberships.owner-manages
+      let-back-in:
+        from: states.removed
+        to: states.let-in
+        serves:
+          - framework-runtime:requirements.memberships.owner-manages
+      return-by-code:
+        from: states.removed
+        to: states.let-in
+        serves:
+          - framework-runtime:requirements.memberships.invited-people-only
 rules:
   own-id:
     rule: >
-      No two people have the same ID, and no two waiting invites are
-      to give the same one. The owner may choose a new person's in
-      their {entities.invite.properties.person-id}, so that it can be
-      the user ID a service already knows them by. It never changes
-      afterwards.
+      No two people have the same {properties.user-id}, removed ones
+      included. The owner may change it to the one a service already
+      knows the person by.
     scope: records
     serves:
       - framework-runtime:requirements.memberships.one-sign-in
@@ -77,16 +113,7 @@ rules:
       {entities.sign-in-method} of a person who may use that service.
       A person is made only when an invite that opens the service
       signed in to is used at that moment. A sign-in that isn't let in
-      changes nothing.
-    scope: entities
-    serves:
-      - framework-runtime:requirements.memberships.invited-people-only
-      - framework-runtime:requirements.memberships.current-groups-in-token
-  in-the-group:
-    rule: >
-      Everyone who may use a service is in the tenancy group, and it
-      is their {properties.default-tenancy-group}. Being let in puts
-      them in it, and only being removed takes them out.
+      changes nothing, and nothing is recorded of it.
     scope: entities
     serves:
       - framework-runtime:requirements.memberships.invited-people-only
@@ -110,8 +137,11 @@ rules:
   removal-ends-waiting:
     rule: >
       Removing a person withdraws, at the same moment, every
-      {entities.invite} that waits for an address of theirs and
-      every {entities.account-code} that waits for them. An address
+      {entities.invite} that waits for an address of theirs, every
+      {entities.invite} that waits and names their own
+      {entities.tenancy-group}, and every {entities.account-code}
+      that waits for them. The same holds when they were removed
+      already. An address
       that was let go of isn't theirs any more, so an invite for it
       still waits.
     scope: entities
@@ -126,6 +156,13 @@ rules:
     serves:
       - framework-runtime:requirements.memberships.invited-by
 definitions:
+  own-tenancy-group:
+    kind: measure
+    definition: >
+      The {entities.tenancy-group} whose
+      {entities.tenancy-group.properties.person} they are.
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
   provider-for-address:
     kind: measure
     definition: >
@@ -137,6 +174,7 @@ definitions:
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in
 history:
+  changes: true
   retention: >
     for as long as the membership service runs, also once the person
     is removed, so that who let whom in can always be followed

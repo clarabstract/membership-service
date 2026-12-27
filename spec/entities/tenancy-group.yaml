@@ -1,58 +1,83 @@
 format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
 entity: tenancy-group
 description: >
-  People who share what they keep in the owner's services. Its ID is
-  the tenant ID those services work under, the same in each of them.
-  Everyone who is let in is in the one there is.
+  One person's own space, and whoever the owner put in it with them.
+  Its {properties.tenant-id} is the tenant ID the owner's services
+  keep its things under, the same in each of them. It is made
+  together with its person.
 identity:
   same-when: >
-    There is one tenancy group at most, whatever its name, even when
-    two are made at the same moment.
+    Two are the same when they are the same person's own. Everyone
+    has exactly one, whatever its name, and two may have the same
+    name.
   referred-to-as: >
-    By name: "Home".
+    By name and tenant ID: "Ana (01jg8x4m2nq7v5t3k9w6r1c0ze)".
   serves:
     - framework-runtime:requirements.memberships.invited-people-only
-label: "{properties.name}"
+label: "{properties.name} ({properties.tenant-id})"
 properties:
   name:
     meaning: >
-      what people call it; only text for people, which decides
-      nothing
+      what people call it, and what a chat model may be shown to tell
+      a person's groups apart; it decides nothing
     type: short-text
     required: true
     limits:
       format: >
-        1 to 64 characters, counted as JavaScript counts the length
-        of a string, so that most emoji are two or more, once it is
-        in Unicode's form NFC and white space at either end is
-        taken off, which is how it is saved. It has no line or
-        paragraph break, control character or unpaired surrogate, no
-        text-direction mark or override, and no other invisible
-        character, the blanks U+115F, U+1160, U+2800, U+3164 and
-        U+FFA0 included, apart from the joiners and variation
-        selectors that some writing systems and emoji need. At least
-        one character is a letter, number, punctuation mark or
-        symbol. A name that breaks this is refused as bad input.
+        1 to 40 code points, once it is in Unicode's form NFC and
+        each curly apostrophe U+2019 is turned into "'", which is how
+        it is saved. It holds only letters (general category L),
+        marks (Mn and Mc), decimal digits (Nd), the space U+0020,
+        "-", "'" and ".". Each mark comes directly after a letter or
+        another mark. It has no Default_Ignorable_Code_Point, such as
+        the blank letters U+115F, U+1160, U+3164 and U+FFA0, and no
+        space at either end. A name that breaks this is refused as
+        bad input.
     sensitivity: personal
     sensitivity-category: name
     untrusted: true
+  person:
+    meaning: whose own it is
+    type: entities.person
+    required: true
+    set-by: system
+    changeable: false
+  tenant-id:
+    meaning: >
+      the ID that tokens and services know it by, in the form every
+      ID here has; at first a new one
+    type: short-text
+    required: true
 rules:
-  removed-only-unused:
+  made-with-its-person:
     rule: >
-      It is removed only while no invite was ever made. Nobody has
-      been let in then, so that it can be made again with the right
-      ID.
+      It is made at the same moment as its person, with only them in
+      it. It is never removed, nor is its person ever taken out of
+      it, also when they are removed.
     scope: entities
     serves:
+      - framework-runtime:requirements.memberships.invited-people-only
       - framework-runtime:requirements.memberships.owner-manages
+  first-name:
+    rule: >
+      It starts with the person's {entities.person.properties.name}
+      when that has the form of {properties.name}. Otherwise it
+      starts as "Group " and its {properties.tenant-id}, and the
+      person gets in all the same. The two names don't follow each
+      other afterwards. A name that is still "Group " and the tenant
+      ID changes along with that ID.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.named-groups
   chosen-id:
     rule: >
-      The owner may choose its ID when they make it, in the form
-      every ID here has, so that it can be the tenant ID a service
-      already uses. It never changes afterwards.
+      No two have the same {properties.tenant-id}, a removed
+      person's included, and none has the ID of the tenant this
+      service itself works in. The owner may change it to the one a
+      service already keeps the person's things under.
+    scope: records
     serves:
       - framework-runtime:requirements.memberships.owner-manages
 history:
-  retention: >
-    for as long as the membership service runs, once an invite was
-    made
+  changes: true
+  retention: for as long as the membership service runs

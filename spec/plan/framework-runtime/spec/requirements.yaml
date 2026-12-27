@@ -3,19 +3,28 @@
 memberships:
   current-groups-in-token: >
     A person's token for a service they may use carries their
-    internal user ID, every tenancy group they belong to, and which
-    one is their default. Whether someone is an admin is set for
-    each service, so an admin of one is not an admin of another. An
-    admin and a member of a service both get the role CHAT in each
-    of their tenancy groups; signed in on the service's admin page,
-    an admin gets every role it declares there, and a member gets no
-    more than CHAT. A change the owner makes reaches a person's
-    token the next time it is renewed, and someone who may no longer
-    use the service then gets no token. When the membership service
-    can't answer, the sign-in or renewal fails and says to try
-    again: it never goes through with older or guessed tenancy
-    groups. The service's script keeps working then, with its one
-    fixed tenancy group.
+    internal user ID, their own tenancy group and any other the
+    owner put them in for that service, and which one is their
+    default: their own, unless the owner chose another. Whether
+    someone is an admin is set for each service, so an admin of one
+    is not an admin of another. The token of an admin of a service
+    lists every role it declares, in each of those tenancy groups,
+    and a member's lists the role CHAT and any other role the owner
+    gave them for that service. A role the service doesn't declare
+    is never in a token, even if the person was given it before.
+    That is the same on the service's admin page, through a chat
+    client and in a script they signed in, and the same when a
+    sign-in is renewed. Which of those roles count depends on the
+    sign-in: all of them on the admin page and in a script that
+    asked, when it signed in, to do admin work, and anywhere else
+    only CHAT and the roles the service marks for chat. A change the
+    owner makes reaches a person's token the next time it is
+    renewed, and someone who may no longer use the service then gets
+    no token. When the membership service can't answer, the sign-in
+    or renewal fails and says to try again: it never goes through
+    with older or guessed tenancy groups. Scripts stop then too,
+    once the token they hold runs out, and work again when it
+    answers.
   invited-by: >
     For every person it is recorded who invited them, by which code
     or address, and when, from the first person on. That is written
@@ -36,61 +45,110 @@ memberships:
     person types once, on a screen that asks for it when they first
     sign in to a service they can't use yet, whichever way they sign
     in. Either way the owner has chosen which services it opens, and
-    for each whether the person is an admin or a member of it. They
-    join the one tenancy group there is, without the owner having to
-    pick it. From then on the person is known by the account they
-    signed in with and not by its address, so someone who gets the
-    address later doesn't get in as them, and a login of any other
-    kind that gives the same address never does. A code works for
-    one person, and stops working after 30 days or when the owner
-    withdraws it; an address the owner added stops working the same
-    way if nobody has signed in with it. Anyone else gets no token,
-    and is told that they need an invite, but not whether a code or
-    an address was ever good.
+    for each whether the person is an admin or a member of it, and
+    any other roles a member gets there. They get a tenancy group of
+    their own, without the owner having to pick anything. The owner
+    can also name one other tenancy group on the invite. The person
+    is then put in it for the services the invite opens, can read
+    everything it already holds there, and works in it unless they
+    pick their own. From then on the person is known by the account
+    they signed in with and not by its address, so someone who gets
+    the address later doesn't get in as them, and a login of any
+    other kind that gives the same address never does. A code works
+    for one person, and stops working after 30 days, after 7 if it
+    names a tenancy group, or when the owner withdraws it; it
+    changes nothing at a service the person can already use; an
+    address the owner added stops working after 30 days, or when the
+    owner withdraws it, if nobody has signed in with it. Anyone else
+    gets no token, and is told that they need an invite, but not
+    whether a code or an address was ever good.
   named-groups: >
-    Every tenancy group has a name, which the owner can change. The
-    admin page says which tenancy group a person is working in by
-    its name, not its ID. Where the person can choose between
-    several, each choice shows its ID beside its name, so that no
-    name can pass for another group. A token without names still
-    works, and the page then shows the ID. A changed name shows once
-    the token is renewed. A name is only text for people: it never
-    decides who may do what.
+    Every tenancy group has a name, which the owner can change. A
+    person's own starts out with the name they go by, or a neutral
+    one if that isn't plain text of at most 40 characters. The admin
+    page says which tenancy group a person is working in by its
+    name, not its ID. Where the person can choose between several,
+    each choice shows its ID beside its name, so that no name can
+    pass for another group. A token without names still works, and
+    the page then shows the ID. A changed name shows once the token
+    is renewed. A name is only plain text, never longer than that,
+    for people and for a chat model to tell a person's groups apart:
+    it never decides who may do what.
   one-sign-in: >
-    A person has one sign-in for all the services that use the
-    membership service: the same account and the same internal user
-    ID everywhere. The sign-in page offers Google first, then
-    Discord. Someone who doesn't want to use an account they already
-    have can make one with an email address and a password there
-    instead. Other providers, such as Microsoft, can be added later
-    without changing any service. Getting into another service
-    later, by a code or because the owner lets them in, adds that
-    service to the person they already are, and never makes a second
-    one. While the browser is still signed in, going to another
-    service asks for no password again, and for a code only if the
-    person may not use that service yet. Which services a person may
-    use is separate for each: a sign-in to one they may not use is
-    refused there and still works at the others.
+    A person has one sign-in for all the services: the same account
+    and the same internal user ID everywhere. The sign-in page
+    offers Google first, then Discord. Someone who doesn't want to
+    use an account they already have can make one with an email
+    address and a password there instead. Other providers, such as
+    Microsoft, can be added later without changing any service.
+    Getting into another service later, by a code or because the
+    owner lets them in, adds that service to the person they already
+    are, and never makes a second one. While the browser is still
+    signed in, going to another service asks for no password again,
+    and for a code only if the person may not use that service yet.
+    Which services a person may use is separate for each: a sign-in
+    to one they may not use is refused there and still works at the
+    others.
   owner-manages: >
     The owner runs all of this from the membership service's own
     admin page: sees the services it answers for, each of which
     appears there by itself the first time someone tries to sign in
-    to it, names the tenancy group, adds people by address, makes
-    and withdraws invite codes, sees who belongs where, who may use
-    which service and which codes and addresses are still waiting,
-    changes someone between admin and member of a service, makes a
-    code that adds a way to sign in to someone's account, takes one
-    off again, lets go of a removed account's address so that
-    somebody else can use it, and takes a person out of a service.
-    Taking a person out altogether also ends every address and
-    account code still waiting for them. When a service moves over
-    from the stub, the owner can give the tenancy group and their
-    own account the IDs its data already has. A code is shown once,
-    when it is made, and is never kept in a form that would let
-    someone who reads the database use it. Nobody else can see or
-    change any of it, whatever service they are an admin of. The
-    owner can always get in there, even when every other service's
-    sign-in is failing.
+    to it, names tenancy groups, puts a person in another person's
+    tenancy group for the services the owner picks, chooses whether
+    they work there or in their own unless they say otherwise, and
+    takes them out again, adds people by address, makes and
+    withdraws invite codes, sees who may use which service and which
+    codes and addresses are still waiting, changes someone between
+    admin and member of a service, gives a member other roles in a
+    service, picked from the roles that service declares besides
+    CHAT, and takes them away again, makes a code that adds a way to
+    sign in to someone's account, takes one off again, lets go of a
+    removed account's address so that somebody else can use it, and
+    takes a person out of a service. Taking a person out altogether
+    also ends every address and account code still waiting for them.
+    When a service moves over from an earlier stub, the owner can
+    give their own tenancy group and account the IDs its data
+    already has. A code is shown once, when it is made, and is never
+    kept in a form that would let someone who reads the database use
+    it. Someone put in a tenancy group can read everything it
+    already holds in those services, and the page says so where the
+    owner does it. Everyone always stays in their own. Each code and
+    address that is waiting shows the tenancy group it names.
+    Someone made an admin of a service keeps the other roles they
+    had there: those make no difference while they are an admin, and
+    count again once they are a member. Wherever the page names
+    someone in a service, it names those roles too, so the owner
+    sees them before changing anything. Someone taken out of it
+    keeps none. A role the service newly declares can be picked once
+    someone has tried to sign in to it since. One it no longer
+    declares can't be picked and gives nothing, but still shows on
+    whoever has it. Nobody else can see or change any of it,
+    whatever service they are an admin of. The owner can always get
+    in there, even when every other service's sign-in is failing.
+  owner-reaches-membership-service: >
+    The membership service can't ask itself who its own callers are,
+    so for a sign-in to it the membership Action asks nobody. The
+    owner's own login, the one Google account named in the
+    membership service's settings, gets the one reserved household
+    there with every role that service declares, only through the
+    admin pages' app and only when the sign-in returns to that
+    service's own admin page. Every other sign-in to it is refused,
+    whichever app it comes through and whatever email address it
+    gives. So the owner gets in there while the membership service
+    can't read what it keeps about people, and while every other
+    service's sign-in is failing. The owner's login is refused there
+    while any other identity is linked to the owner's Auth0 user,
+    even one of the owner's own, because the Action can't tell which
+    of them signed in. If the Action's settings for the membership
+    service are missing or broken, every sign-in to it is refused
+    until the setup runs again. The owner's token carries an
+    internal user ID, never only the provider's own, and marks the
+    household as the default tenant, under the claim names and in
+    the shapes the service's token check reads. For its own calls
+    the membership Action signs a token that lasts a minute at most.
+    Only the membership service accepts it, always as the same
+    caller in the reserved household with the role SCRIPT and no
+    other, whatever the token says.
   several-ways-to-sign-in: >
     A person has one account, which is who they are to every
     service, with their profile, tenancy groups and history on it.

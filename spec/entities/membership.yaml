@@ -1,15 +1,20 @@
 format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
 entity: membership
 description: >
-  That one person is in the tenancy group. It starts when they are
-  let in, and ends when the owner removes them.
+  That the owner put one person in somebody else's tenancy group, for
+  one service. They can read everything the group already holds in
+  that service, and add to it. Everyone is always in their own
+  tenancy group besides, and that has no record here.
 identity:
   same-when: >
-    Two memberships are the same when they are of the same person in
-    the same tenancy group.
+    Two memberships are the same when they are of the same person,
+    the same tenancy group and the same service.
   referred-to-as: >
-    By person and tenancy group: "Rook in Home".
-label: "{properties.person} in {properties.tenancy-group}"
+    By person, tenancy group and service: "Rook in Ana's group, for
+    Wishlist".
+label: >
+  {properties.person} in {properties.tenancy-group},
+  for {properties.service}
 properties:
   person:
     type: entities.person
@@ -19,3 +24,33 @@ properties:
     type: entities.tenancy-group
     required: true
     changeable: false
+  service:
+    type: entities.service
+    required: true
+    changeable: false
+rules:
+  never-their-own:
+    rule: >
+      The tenancy group is never the person's own.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.owner-manages
+  only-where-allowed:
+    rule: >
+      A person is in somebody else's tenancy group only for a service
+      they may use. When they may no longer use it, every membership
+      they have for it is removed at the same moment, and being let
+      in again brings none back.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.current-groups-in-token
+      - framework-runtime:requirements.memberships.owner-manages
+  at-most-sixteen:
+    rule: >
+      For one service a person is in at most 16 tenancy groups, their
+      own included.
+    scope: records
+    serves:
+      - framework-runtime:requirements.memberships.current-groups-in-token
+history:
+  changes: true

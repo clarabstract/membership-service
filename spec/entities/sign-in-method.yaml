@@ -102,6 +102,7 @@ rules:
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in
 history:
+  changes: true
   retention: for as long as the membership service runs
   erasure: anonymize
   erasure-properties:

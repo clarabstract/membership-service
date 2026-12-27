@@ -2,17 +2,18 @@
 
 """
 Keeps which people the owner let into which services: their
-accounts and how each signs in, the tenancy group they are in, the
-services, and the invites that let them in. The tenancy group is the
-people who share what they keep in the owner's services; its ID is
-the tenant ID there. Every person has one ID, the same in every
-service.
+accounts and how each signs in, the tenancy groups they are in, the
+services with the roles each declares, and the invites that let
+people in. Everyone has a tenancy group of their own, and the owner
+can put them in somebody else's too, for the services the owner
+picks. Whoever is in one can read everything it holds in those
+services. Every person has one user ID, the same in every service.
 
-It does not check who someone is, issue tokens, know what roles
-other services have, or send or check the message that verifies an
-address. Only its owner, on its admin page, and the membership
-Action may call it. Nothing here can be read or changed from a
-chat.
+It does not check who someone is, issue tokens, decide which roles
+another service declares or know what they allow, or send or check
+the message that verifies an address. Only its owner, on its admin
+page, and the membership Action may call it. Nothing here can be read
+or changed from a chat.
 """
 schema
   @spec(
@@ -21,6 +22,7 @@ schema
       "framework-runtime:requirements.memberships.invited-people-only"
       "framework-runtime:requirements.memberships.current-groups-in-token"
       "framework-runtime:requirements.memberships.one-sign-in"
+      "framework-runtime:requirements.memberships.owner-reaches-membership-service"
     ]
   ) {
   query: Query
@@ -34,8 +36,8 @@ enum Role {
   """
   CHAT
   """
-  The membership Action's credential. It runs the operations that
-  name it and nothing else.
+  The membership Action, always as one and the same caller. It runs
+  the operations that name it and nothing else.
   """
   SCRIPT
   """
@@ -79,6 +81,12 @@ enum SignInMethodStatus
   ENDED
 }
 
+enum PersonStatus
+  @spec(path: "entities.person.lifecycles.status") {
+  LET_IN
+  REMOVED
+}
+
 enum PersonAddressStatus
   @spec(path: "entities.person-address.lifecycles.status") {
   HELD
@@ -91,15 +99,34 @@ type Service @spec(path: "entities.service") {
   audience: String!
 }
 
+type ServiceRole @spec(path: "entities.service-role") {
+  id: ID!
+  service: Service!
+  name: String!
+  declared: Boolean!
+}
+
 type TenancyGroup @spec(path: "entities.tenancy-group") {
   id: ID!
+  """
+  Goes up with every change to what is kept of this record. An edit
+  says which one it was based on.
+  """
+  version: Int!
   name: String!
+  person: Person!
+  tenantId: ID!
 }
 
 type Person @spec(path: "entities.person") {
   id: ID!
+  """As `TenancyGroup.version`."""
+  version: Int!
   name: String!
-  defaultTenancyGroup: TenancyGroup
+  status: PersonStatus!
+  userId: ID!
+  ownTenancyGroup: TenancyGroup!
+    @spec(path: "entities.person.definitions.own-tenancy-group")
   invitedByPerson: Person
   invite: Invite!
   joinedAt: DateTime!
@@ -127,13 +154,25 @@ type Membership @spec(path: "entities.membership") {
   id: ID!
   person: Person!
   tenancyGroup: TenancyGroup!
+  service: Service!
 }
 
 type ServiceAccess @spec(path: "entities.service-access") {
   id: ID!
+  """As `TenancyGroup.version`."""
+  version: Int!
   person: Person!
   service: Service!
   role: ServiceAccessRole!
+  standing: String!
+    @spec(path: "entities.service-access.properties.standing")
+  defaultTenancyGroup: TenancyGroup!
+}
+
+type GivenRole @spec(path: "entities.given-role") {
+  id: ID!
+  person: Person!
+  role: ServiceRole!
 }
 
 type Invite @spec(path: "entities.invite") {
@@ -143,7 +182,7 @@ type Invite @spec(path: "entities.invite") {
   status: InviteStatus!
   services: [InvitedService!]!
     @spec(path: "entities.invite.definitions.services-opened")
-  personId: ID
+  tenancyGroup: TenancyGroup
   madeAt: DateTime!
   lapsesAt: DateTime!
   usedBy: Person
@@ -155,6 +194,10 @@ type InvitedService @spec(path: "entities.invited-service") {
   invite: Invite!
   service: Service!
   role: ServiceAccessRole!
+  standing: String!
+    @spec(path: "entities.invited-service.properties.standing")
+  otherRoles: [ServiceRole!]!
+    @spec(path: "entities.invited-service.definitions.other-roles")
 }
 
 type AccountCode @spec(path: "entities.account-code") {
@@ -175,25 +218,41 @@ type AddressVerification
 }
 
 """
-Who a sign-in is: `userId` is the person, `role`
-is theirs in the service signed in to, and `tenancyGroups` are
-those they work in through the service signed in to, at least one.
+Who a sign-in is in the service signed in to. `role` is theirs there.
+`otherRoles` are the names of the other roles the owner gave them
+there, in the order of their ASCII codes, an admin's included, and
+also those the service no longer declares: the Action leaves out any
+that its own settings don't have. `tenancyGroups` are those they are
+in for this service: their own first, then others in the order they
+were put in them, 16 at most. `defaultTenantId` is always one of
+those.
 """
 type SignIn @spec(path: "sign-in-answer:value-types.sign-in") {
   userId: ID!
   role: ServiceAccessRole!
-  defaultTenancyGroupId: ID!
+  otherRoles: [String!]!
+  defaultTenantId: ID!
   tenancyGroups: [SignInTenancyGroup!]!
 }
 
 type SignInTenancyGroup
   @spec(path: "sign-in-answer:value-types.sign-in-tenancy-group") {
-  tenancyGroupId: ID!
+  tenantId: ID!
   name: String!
 }
 
 type ServicePage {
   items: [Service!]!
+  next: Cursor
+}
+
+type ServiceRolePage {
+  items: [ServiceRole!]!
+  next: Cursor
+}
+
+type GivenRolePage {
+  items: [GivenRole!]!
   next: Cursor
 }
 
@@ -270,6 +329,80 @@ type Query {
     )
 
   """
+  One role that a service declares or once declared, or null when
+  there is none with this ID.
+  """
+  serviceRole(id: ID!): ServiceRole
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  Lists the roles that services declare now, besides CHAT, which
+  every member has: those the owner can give. They are in the order
+  they were made known, a
+  page at a time. A page holds at most 100, or at most `first` if
+  that is fewer. To get them all, pass each page's `next` as `after`
+  until `next` is null. A `first` below 1 is bad input, and so is an
+  `after` that isn't in the form of a `next`.
+
+  With `service`, only that service's. A role that a service newly
+  declares shows once someone has tried to sign in to it since.
+  """
+  serviceRoles(
+    service: ID
+      @spec(path: "entities.service")
+    first: Int
+    after: Cursor
+  ): ServiceRolePage!
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  One other role that somebody was given, or null when there is none
+  with this ID.
+  """
+  givenRole(id: ID!): GivenRole
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  Lists which other roles were given to whom, an admin's included, in
+  the order they were given, a
+  page at a time. A page holds at most 100, or at most `first` if
+  that is fewer. To get them all, pass each page's `next` as `after`
+  until `next` is null. A `first` below 1 is bad input, and so is an
+  `after` that isn't in the form of a `next`.
+
+  With `person`, only that person's. A role its service no longer
+  declares is listed too, with its `declared` false, and allows
+  nothing.
+  """
+  givenRoles(
+    person: ID
+      @spec(path: "entities.person")
+    first: Int
+    after: Cursor
+  ): GivenRolePage!
+    @allow(roles: [OWNER])
+    @spec(
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
   One tenancy group, or null when there is none with this ID.
   """
   tenancyGroup(id: ID!): TenancyGroup
@@ -282,9 +415,12 @@ type Query {
     )
 
   """
-  Lists the tenancy group there is, or nothing before it is made.
-  A `first` below 1 is bad input, and so is an `after` that isn't in
-  the form of a `next`.
+  Lists tenancy groups, each somebody's own and removed people's
+  included, in the order they were made, a
+  page at a time. A page holds at most 100, or at most `first` if
+  that is fewer. To get them all, pass each page's `next` as `after`
+  until `next` is null. A `first` below 1 is bad input, and so is an
+  `after` that isn't in the form of a `next`.
   """
   tenancyGroups(
     first: Int
@@ -313,7 +449,7 @@ type Query {
 
   """
   Lists people, removed ones included, in the order they were made, a
-  page at a time. A removed one has no `defaultTenancyGroup`. A page
+  page at a time. A page
   holds at most 100, or at most `first` if that is fewer. To get them
   all, pass each page's `next` as `after` until `next` is null. A
   `first` below 1 is bad input, and so is an `after` that isn't in
@@ -409,7 +545,8 @@ type Query {
     )
 
   """
-  One membership, or null when there is none with this ID.
+  One person's place in somebody else's tenancy group, or null when
+  there is none with this ID.
   """
   membership(id: ID!): Membership
     @allow(roles: [OWNER])
@@ -420,17 +557,23 @@ type Query {
     )
 
   """
-  Lists who is in the tenancy group, in the order they joined, a
-  page at a time. A page holds at most 100, or at most
-  `first` if that is fewer. To get them all, pass each page's `next`
-  as `after` until `next` is null. A `first` below 1 is bad input,
-  and so is an `after` that isn't in the form of a `next`.
+  Lists whom the owner put in somebody else's tenancy group, and for
+  which service, in the order they were put there, a
+  page at a time. A page holds at most 100, or at most `first` if
+  that is fewer. To get them all, pass each page's `next` as `after`
+  until `next` is null. A `first` below 1 is bad input, and so is an
+  `after` that isn't in the form of a `next`.
 
-  With `person`, only that person's.
+  With `person`, `tenancyGroup` or `service`, only that one's. That
+  everyone is in their own isn't listed.
   """
   memberships(
     person: ID
       @spec(path: "entities.person")
+    tenancyGroup: ID
+      @spec(path: "entities.tenancy-group")
+    service: ID
+      @spec(path: "entities.service")
     first: Int
     after: Cursor
   ): MembershipPage!
@@ -594,32 +737,46 @@ type Query {
 type Mutation {
   """
   Makes a service known, so that the owner can let people into it, or
-  gives one that is known the name in `name`. It lets nobody in,
-  gives nobody access and changes nothing else. For the membership
-  Action only, which calls it when someone tries to sign in to a
-  service, so that the owner never adds one by hand.
+  gives one that is known the name in `name` and the roles in
+  `roles`. It lets nobody in, gives nobody access or a role and
+  changes nothing else. For the membership Action only, which calls
+  it when someone tries to sign in to a service, so that the owner
+  never adds one by hand.
 
   `audience` is the one the token would be issued for, and which
   service it is goes by that alone. Two calls at the same moment with
-  a new one make one service. Both values are what the Action was set
-  up with for that audience, never anything the request says. One
-  that breaks its format is bad input.
+  a new one make one service. `roles` is every role the service
+  declares, in any order: at most 64 names, none twice, each 1 to 64
+  ASCII letters, digits or "_", the first a letter. It replaces the
+  whole list from before. CHAT may be in it and is passed over. All
+  three are what the Action was set up with for that audience, never
+  anything the request says. Anything that breaks this, or this
+  service's own audience, is bad input, and then nothing changes.
+
+  When the service is known with this very name and these very roles,
+  the answer is the error `ServiceAlreadyKnown`, and nothing is
+  written anywhere, not even that this ran. The Action takes that for
+  success.
   """
   makeServiceKnown(
     audience: String!
     name: String!
+    roles: [String!]!
   ): MakeServiceKnownPayload!
     @effect(kind: WRITE, idempotent: true)
     @allow(roles: [SCRIPT])
     @spec(
       creates: [
         "entities.service"
+        "entities.service-role"
       ]
       changes: [
         "entities.service.properties.name"
+        "entities.service-role.properties.declared"
       ]
       enforces: [
         "entities.service.identity"
+        "entities.service-role.identity"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -627,40 +784,10 @@ type Mutation {
     )
 
   """
-  Makes the tenancy group, with nobody in it. It comes before the
-  first invite. Refused when there is one: change that one's name
-  with `renameTenancyGroup`. A name that breaks its format is bad
-  input.
-
-  `id` is for when a service already keeps things for the group: the
-  tenant ID it has there, in the form its tokens and every ID here
-  have. In any other form it is bad input. Left out, the group gets a
-  new one. It can't be changed. Until the first invite is made, you
-  can remove the group with `removeTenancyGroup` and make it again.
-  """
-  createTenancyGroup(
-    name: String!
-    id: ID
-  ): CreateTenancyGroupPayload!
-    @effect(kind: WRITE)
-    @allow(roles: [OWNER])
-    @spec(
-      creates: [
-        "entities.tenancy-group"
-      ]
-      enforces: [
-        "entities.tenancy-group.identity"
-        "entities.tenancy-group.rules.chosen-id"
-      ]
-      serves: [
-        "framework-runtime:requirements.memberships.owner-manages"
-        "framework-runtime:requirements.memberships.named-groups"
-      ]
-    )
-
-  """
-  Gives a tenancy group another name. A name that breaks its format
-  is bad input.
+  Gives a tenancy group another name. It shows to the people in it
+  once their sign-in is renewed. A name is at most 40 letters,
+  digits, spaces, hyphens, apostrophes and full stops. Any other is
+  bad input.
   """
   renameTenancyGroup(
     id: ID!
@@ -680,25 +807,139 @@ type Mutation {
     )
 
   """
-  Removes the tenancy group, so that it can be made again with
-  another ID. Refused once an invite was made, whatever became of the
-  invite.
+  Gives a tenancy group another tenant ID, for when a service already
+  keeps the person's things under one: then `tenantId` is that ID, in
+  the form its tokens and every ID here have. In any other form it is
+  bad input, and so is the ID of the tenant this service itself works
+  in.
+
+  It holds in every service, for everyone in the group, once their
+  sign-in is renewed. From then on they see what is kept under the
+  new ID, and no longer what any service kept under the old one. That
+  isn't moved or removed: it shows again when the old ID is put back.
+  Refused when another tenancy group has the ID.
   """
-  removeTenancyGroup(
+  changeTenantId(
     id: ID!
       @spec(path: "entities.tenancy-group")
-  ): RemoveTenancyGroupPayload!
+    tenantId: ID!
+      @spec(path: "entities.tenancy-group.properties.tenant-id")
+  ): ChangeTenantIdPayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      changes: [
+        "entities.tenancy-group.properties.tenant-id"
+        "entities.tenancy-group.properties.name"
+      ]
+      enforces: [
+        "entities.tenancy-group.rules.chosen-id"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+      ]
+    )
+
+  """
+  Puts a person in somebody else's tenancy group, for one service
+  they may use. They will be able to read everything the group
+  already holds in that service, and to add to it, from the next time
+  their sign-in is renewed. They stay in their own as well.
+
+  They then also work in it there unless they pick another: what they
+  add goes in this group. To leave them working where they do now,
+  set `worksThere` to false.
+
+  When they are in it for this service already, nothing changes, not
+  even where they work: use `changeDefaultTenancyGroup` for that.
+  Refused when the group is their own, when they may not use the
+  service, and when they are in 16 there already, their own included.
+  """
+  putInTenancyGroup(
+    person: ID!
+      @spec(path: "entities.person")
+    tenancyGroup: ID!
+      @spec(path: "entities.tenancy-group")
+    service: ID!
+      @spec(path: "entities.service")
+    worksThere: Boolean! = true
+  ): PutInTenancyGroupPayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      creates: [
+        "entities.membership"
+      ]
+      changes: [
+        "entities.service-access.properties.default-tenancy-group"
+      ]
+      enforces: [
+        "entities.membership.identity"
+        "entities.membership.rules.never-their-own"
+        "entities.membership.rules.only-where-allowed"
+        "entities.membership.rules.at-most-sixteen"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
+      ]
+    )
+
+  """
+  Takes a person out of somebody else's tenancy group, for one
+  service: from the next time their sign-in is renewed they see
+  nothing of it there. What they added stays in the group. If it is
+  where they work there, that becomes their own group. A history
+  keeps that they were in it.
+  """
+  removeFromTenancyGroup(
+    id: ID!
+      @spec(path: "entities.membership")
+  ): RemoveFromTenancyGroupPayload!
     @effect(kind: DESTRUCTIVE)
     @allow(roles: [OWNER])
     @spec(
       removes: [
-        "entities.tenancy-group"
+        "entities.membership"
+      ]
+      changes: [
+        "entities.service-access.properties.default-tenancy-group"
       ]
       enforces: [
-        "entities.tenancy-group.rules.removed-only-unused"
+        "entities.service-access.rules.works-where-they-are"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
+      ]
+    )
+
+  """
+  Chooses which tenancy group a person works in, in one service, when
+  they pick none: their own, or one they are in for that service. It
+  gives them nothing more to read. Refused for any other group.
+  """
+  changeDefaultTenancyGroup(
+    id: ID!
+      @spec(path: "entities.service-access")
+    tenancyGroup: ID!
+      @spec(
+        path:
+          "entities.service-access.properties.default-tenancy-group"
+      )
+  ): ChangeDefaultTenancyGroupPayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      changes: [
+        "entities.service-access.properties.default-tenancy-group"
+      ]
+      enforces: [
+        "entities.service-access.rules.works-where-they-are"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
       ]
     )
 
@@ -721,25 +962,28 @@ type Mutation {
   go of is never used for anyone who ever had it, let in again or
   not.
 
-  `personId` is for someone whose things a service already keeps: the
-  user ID they have there, in the form its tokens and every ID here
-  have. In any other form it is bad input. The person this makes gets
-  it. Refused when a person here has it, or an invite that still
-  waits is to give it. It is not used when the Google account is
-  somebody's already. Left out, the person gets a new one.
-
   `services` are the ones it opens, at least one and none twice, each
-  with the person's role there. Each is one of the `services` listed
-  here. A service gets on that list by itself the first time someone
-  tries to sign in to it, and trying it yourself counts. No service,
-  one given twice, whatever the roles, or a value that breaks its
-  format, is bad input. Refused until
-  there is a tenancy group.
+  with the person's role there and, for a member, any other roles
+  they get. Each is one of the `services` listed here. A service gets
+  on that list by itself the first time someone tries to sign in to
+  it, and trying it yourself counts. Each of the other roles is one
+  of `serviceRoles`, of that same service. No service, one given
+  twice, whatever the roles, a role given twice for one, other roles
+  for an admin, or a value that breaks its format, is bad input.
+
+  Whoever gets in has a tenancy group of their own, without you
+  picking anything. `tenancyGroup` names one more, somebody else's:
+  the person will be able to read everything it already holds in the
+  services this opens, and works in it there unless they pick their
+  own or you change that with `changeDefaultTenancyGroup`.
+
+  It changes nothing at a service the person may already use.
   """
   addPersonByAddress(
     address: String!
     services: [ServiceWithRole!]!
-    personId: ID
+    tenancyGroup: ID
+      @spec(path: "entities.tenancy-group")
   ): AddPersonByAddressPayload!
     @effect(kind: WRITE)
     @allow(roles: [OWNER])
@@ -750,10 +994,9 @@ type Mutation {
       ]
       enforces: [
         "entities.invite.identity"
-        "entities.invite.rules.group-first"
         "entities.invited-service.identity"
         "entities.invited-service.rules.at-least-one"
-        "entities.person.rules.own-id"
+        "entities.invited-service.rules.roles-from-the-list"
         "entities.person-address.rules.no-invite-while-held"
       ]
       serves: [
@@ -765,19 +1008,25 @@ type Mutation {
 
   """
   Makes an invite code that lets one person in, whichever way they
-  sign in, within 30 days. The answer's `code` is the only time the
+  sign in, within 30 days, or within 7 when it names a
+  `tenancyGroup`. The answer's `code` is the only time the
   code is shown: copy it before leaving the page. Whoever types it
   first gets what it opens.
 
   `intendedFor` is a label for yourself, in your own words, such as
-  "Rook from work", so that you can tell your codes apart. It says
-  nothing about who gets in: it isn't compared with who types the
-  code, and an address in it is only text and gets no email. To let
-  in one exact address, use `addPersonByAddress`. On an invite made
-  that way, `intendedFor` is that address.
+  "Rook from work", so that you can tell your codes apart. It becomes
+  the name the person goes by here and, when it fits a group's name,
+  the first name of their tenancy group, which they, everyone you put
+  in it and their chat clients are shown. Write nothing there that
+  they shouldn't read. It says nothing about who gets in: it isn't
+  compared with who types the code, and an address in it is only text
+  and gets no email. To let in one exact address, use
+  `addPersonByAddress`. On an invite made that way, `intendedFor` is
+  that address.
 
   A code that still waits, made out to the same `intendedFor` for the
-  same services, is withdrawn, whatever the roles. The answer's
+  same services, is withdrawn, whatever the roles and the
+  `tenancyGroup`. The answer's
   `replacedInvite` is that one, or null when there was none. So
   sending this twice leaves only the last code working, and two
   people who go by the same name need a different `intendedFor` each.
@@ -785,16 +1034,27 @@ type Mutation {
   the key.
 
   `services` are the ones it opens, at least one and none twice, each
-  with the person's role there. Each is one of the `services` listed
-  here. A service gets on that list by itself the first time someone
-  tries to sign in to it, and trying it yourself counts. No service,
-  one given twice, whatever the roles, or a value that breaks its
-  format, is bad input. Refused until
-  there is a tenancy group.
+  with the person's role there and, for a member, any other roles
+  they get. Each is one of the `services` listed here. A service gets
+  on that list by itself the first time someone tries to sign in to
+  it, and trying it yourself counts. Each of the other roles is one
+  of `serviceRoles`, of that same service. No service, one given
+  twice, whatever the roles, a role given twice for one, other roles
+  for an admin, or a value that breaks its format, is bad input.
+
+  Whoever gets in has a tenancy group of their own, without you
+  picking anything. `tenancyGroup` names one more, somebody else's:
+  the person will be able to read everything it already holds in the
+  services this opens, and works in it there unless they pick their
+  own or you change that with `changeDefaultTenancyGroup`.
+
+  It changes nothing at a service the person may already use.
   """
   createInviteCode(
     intendedFor: String!
     services: [ServiceWithRole!]!
+    tenancyGroup: ID
+      @spec(path: "entities.tenancy-group")
   ): CreateInviteCodePayload!
     @effect(kind: DESTRUCTIVE, idempotent: true)
     @allow(roles: [OWNER])
@@ -807,9 +1067,9 @@ type Mutation {
         "entities.invite.identity"
         "entities.invite.rules.code-kept-as-hash"
         "entities.invite.rules.code-hard-to-guess"
-        "entities.invite.rules.group-first"
         "entities.invited-service.identity"
         "entities.invited-service.rules.at-least-one"
+        "entities.invited-service.rules.roles-from-the-list"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -840,9 +1100,9 @@ type Mutation {
   account, once and within one day. Give it to that person only:
   whoever types it at their first sign-in gets into this account from
   then on. It adds a way to sign in and nothing else, so it works
-  only at a service the person may use, and a removed person needs
-  `allowService` first. The answer's `code` is the only time the code
-  is shown.
+  only at a service the person may use. One can be made for a removed
+  person, and works only once they may use a service again. The
+  answer's `code` is the only time the code is shown.
 
   A code for the same person that still waits is withdrawn, so
   sending this twice leaves only the last code working. It takes no
@@ -927,8 +1187,9 @@ type Mutation {
   message of ours verified the address for one of them is forgotten.
   Let back in, they get the address again at their next sign-in for
   which it is verified anew, unless it is somebody's or an invite
-  waits for it by then. If somebody else added a way to sign in to
-  their account, take that off before you let them back in.
+  waits for it by then. A history keeps that they had it, and nothing
+  is ever decided from that. If somebody else added a way to sign in
+  to their account, take that off before you let them back in.
 
   Refused while the person isn't removed. The address stays on the
   list, let go. One that was let go of already gets `AddressLetGo`,
@@ -962,8 +1223,8 @@ type Mutation {
     )
 
   """
-  Gives a person another name to go by. A name that breaks its format
-  is bad input.
+  Gives a person another name to go by. Their tenancy group keeps its
+  name. A name that breaks its format is bad input.
   """
   renamePerson(
     id: ID!
@@ -983,10 +1244,46 @@ type Mutation {
     )
 
   """
+  Gives a person another user ID, for when a service already knows
+  them by one: then `userId` is that ID, in the form its tokens and
+  every ID here have. In any other form it is bad input.
+
+  It holds in every service once their sign-in is renewed. What a
+  service recorded under the old ID stays under it, and is no longer
+  tied to them. It is again when the old ID is put back. They are also
+  tied to whatever any service recorded under the new ID, by somebody
+  who had it before included. Where a service keeps their things goes
+  by the tenant ID: change that too, with `changeTenantId`. Refused
+  when another person has the ID, a removed one included.
+  """
+  changeUserId(
+    id: ID!
+      @spec(path: "entities.person")
+    userId: ID!
+      @spec(path: "entities.person.properties.user-id")
+  ): ChangeUserIdPayload!
+    @effect(kind: WRITE, idempotent: true)
+    @allow(roles: [OWNER])
+    @spec(
+      changes: [
+        "entities.person.properties.user-id"
+      ]
+      enforces: [
+        "entities.person.rules.own-id"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.one-sign-in"
+      ]
+    )
+
+  """
   Lets a person use one more service, and lets a removed person back
-  in: they join the tenancy group again, as the same person, and may
-  use this service and no other. When they may use it already,
-  nothing changes, and they keep the role they had.
+  in: as the same person, with the tenancy group of their own that
+  they had, and into this service and no other. They work in their
+  own tenancy group, and have no other roles until you give them.
+  When they may use the service already, nothing changes, and they
+  keep the role they had.
   """
   allowService(
     person: ID!
@@ -1000,15 +1297,12 @@ type Mutation {
     @spec(
       creates: [
         "entities.service-access"
-        "entities.membership"
       ]
-      changes: [
-        "entities.person.properties.default-tenancy-group"
+      performs: [
+        "entities.person.lifecycles.status.transitions.let-back-in"
       ]
       enforces: [
         "entities.service-access.identity"
-        "entities.membership.identity"
-        "entities.person.rules.in-the-group"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -1018,12 +1312,16 @@ type Mutation {
     )
 
   """
-  Makes a person an admin of one service, or a member. Their roles in
-  other services are left as they are. A service may be left with no
-  admin.
+  Makes a person an admin of one service, or a member. An admin has
+  every role the service declares. The other roles the person was
+  given there are kept: they make no difference while the person is
+  an admin, and count again once they are a member. The answer's
+  `standing` names them. What they are in other services is left as
+  it is. A service may be left with no admin.
   """
   changeServiceRole(
     id: ID!
+      @spec(path: "entities.service-access")
     role: ServiceAccessRole!
       @spec(path: "entities.service-access.properties.role")
   ): ChangeServiceRolePayload!
@@ -1040,18 +1338,32 @@ type Mutation {
     )
 
   """
-  Stops a person using one service, from the next time their token
-  for it is renewed. Their other services are left as they are, and
-  so is their place in the tenancy group, also after the last one.
+  Gives a person one other role in a service they use as a member,
+  from the next time their sign-in is renewed. `serviceAccess` is
+  them in that service, and `role` is picked from `serviceRoles`. It
+  counts in that service and nowhere else. When they have it already,
+  nothing changes.
+
+  Refused when they are an admin there, who has every role anyway,
+  when the service no longer declares the role, and when the role is
+  another service's.
   """
-  removeServiceAccess(
-    id: ID!
-  ): RemoveServiceAccessPayload!
-    @effect(kind: DESTRUCTIVE)
+  giveRole(
+    serviceAccess: ID!
+      @spec(path: "entities.service-access")
+    role: ID!
+      @spec(path: "entities.service-role")
+  ): GiveRolePayload!
+    @effect(kind: WRITE, idempotent: true)
     @allow(roles: [OWNER])
     @spec(
-      removes: [
-        "entities.service-access"
+      creates: [
+        "entities.given-role"
+      ]
+      enforces: [
+        "entities.given-role.identity"
+        "entities.given-role.rules.picked-from-the-list"
+        "entities.given-role.rules.members-only"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -1060,13 +1372,83 @@ type Mutation {
     )
 
   """
-  Takes a person out altogether: out of the tenancy group and every
-  service at once, from the next time a token of theirs is renewed.
-  The person stays on the list, with who invited them, and so do the
-  people they invited. Their ways to sign in and their addresses stay
-  theirs, so let in again later, with `allowService` or an invite
-  code, they are this same person. To let somebody else use an
+  Takes one other role away from a person, an admin included, from
+  the next time their sign-in is renewed. They stay an admin or a
+  member of the service.
+  """
+  takeRoleAway(
+    id: ID!
+      @spec(path: "entities.given-role")
+  ): TakeRoleAwayPayload!
+    @effect(kind: DESTRUCTIVE)
+    @allow(roles: [OWNER])
+    @spec(
+      removes: [
+        "entities.given-role"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
+      ]
+    )
+
+  """
+  Stops a person using one service, from the next time their token
+  for it is renewed. The other roles they had there, and their place
+  in other people's tenancy groups there, are gone too, and letting
+  them in again brings neither back. What they are in other services
+  is left as it is. What they and others added stays where it is, and
+  a history keeps what they had here.
+
+  Whoever is in their own tenancy group there stays in it, and an
+  invite that waits and names it still works. Let in there again,
+  they read what the others added meanwhile.
+  """
+  removeServiceAccess(
+    id: ID!
+      @spec(path: "entities.service-access")
+  ): RemoveServiceAccessPayload!
+    @effect(kind: DESTRUCTIVE)
+    @allow(roles: [OWNER])
+    @spec(
+      removes: [
+        "entities.service-access"
+        "entities.given-role"
+        "entities.membership"
+      ]
+      enforces: [
+        "entities.given-role.rules.ends-with-access"
+        "entities.membership.rules.only-where-allowed"
+      ]
+      serves: [
+        "framework-runtime:requirements.memberships.owner-manages"
+        "framework-runtime:requirements.memberships.current-groups-in-token"
+      ]
+    )
+
+  """
+  Takes a person out altogether: out of every service and every
+  tenancy group but their own at once, from the next time a token of
+  theirs is renewed. The person stays on the list, with who invited
+  them, and so do the people they invited. Their ways to sign in,
+  their addresses and their own tenancy group stay theirs, so let in
+  again later, with `allowService` or an invite code, they are this
+  same person. The other roles they had don't come back then, nor
+  their place in other people's groups. To let somebody else use an
   address of theirs, use `releaseAddress`.
+
+  This erases nothing: what services keep in their tenancy group
+  stays, for whoever else is in it too, and a history keeps what was
+  here. Take the others out with `removeFromTenancyGroup`. An invite
+  that waits and names their tenancy group is withdrawn. You can
+  still name the group afterwards, on a new invite or with
+  `putInTenancyGroup`: do so only if someone should still join it.
+  Let in again, the person reads everything the others added to the
+  group meanwhile.
+
+  For someone removed already it answers with them, and again
+  withdraws what waits by then: account codes for them and invites
+  that name their tenancy group.
 
   Invites that wait for one of their addresses and account codes that
   wait for them are withdrawn. An invite for an address you let go of
@@ -1083,12 +1465,15 @@ type Mutation {
       removes: [
         "entities.membership"
         "entities.service-access"
+        "entities.given-role"
       ]
-      changes: [
-        "entities.person.properties.default-tenancy-group"
+      performs: [
+        "entities.person.lifecycles.status.transitions.remove"
       ]
       enforces: [
         "entities.person.rules.removal-ends-waiting"
+        "entities.given-role.rules.ends-with-access"
+        "entities.membership.rules.only-where-allowed"
       ]
       serves: [
         "framework-runtime:requirements.memberships.owner-manages"
@@ -1098,17 +1483,18 @@ type Mutation {
     )
 
   """
-  Says who a sign-in to a service is, their role in that service and
-  which tenancy groups they work in there, as things are at this
-  moment. For the membership Action only, at every sign-in and
-  renewal.
+  Says who a sign-in to a service is, their role and other roles in
+  that service, which tenancy groups they are in there and which of
+  those is the default, as things are at this moment. For the
+  membership Action only, at every sign-in and renewal.
 
   1. When an invite by address waits for `address`, it is a Google
      sign-in and Google vouches for the address, the invite is used
      first, unless the sign-in would be refused even so. A sign-in
-     that belongs to nobody becomes a new person. A person who is let
-     in already may use the services it opens too, and keeps the role
-     they have in any they may use. It isn't used for a removed
+     that belongs to nobody becomes a new person, with a tenancy
+     group of their own. A person who is let in already may use the
+     services it opens too, and nothing changes for them in any they
+     may use. It isn't used for a removed
      person, nor for one the owner ever let go of the address from,
      let in again or not: then it still waits.
   2. The sign-in gets in if it is then an active way to sign in of a
@@ -1120,7 +1506,7 @@ type Mutation {
      go of from this person, while an invite waits for it: that
      invite is for somebody else and still waits.
   3. Otherwise it is refused and nothing changes, so the invite of
-     step 1 still waits.
+     step 1 still waits. No record is left that anyone tried.
 
   A sign-in that belongs to nobody and whose address isn't verified
   gets `VerifiedAddressNeeded`, before anything else is looked at.
@@ -1132,13 +1518,13 @@ type Mutation {
 
   `audience` is the one the issuer is issuing this token for, as the
   issuer itself says and as the Action's settings list it, never what
-  the request asked for. For one the settings don't list, the Action
-  refuses the sign-in without calling. One that isn't known here is a
-  service nobody may use. `issuer` and `subject` are the token's `iss`
-  and the issuer's own ID for the sign-in, such as
-  "google-oauth2|1059". One of the three that breaks its format is
-  bad input. These two, `address` and `providerVouches` come from the
-  issuer's own record of this sign-in, never from a form field.
+  the request asked for. One the settings don't list is never sent
+  here. One that isn't known here is a service nobody may use.
+  `issuer` and `subject` are the token's `iss` and the issuer's own
+  ID for the sign-in, such as "google-oauth2|1059". One of the three
+  that breaks its format is bad input. These two, `address` and
+  `providerVouches` come from the issuer's own record of this
+  sign-in, never from a form field.
 
   `address` is the one the provider gave at this sign-in, whether or
   not it is verified. Leave it out when there is none. One that isn't
@@ -1162,8 +1548,10 @@ type Mutation {
         "entities.person"
         "entities.person-address"
         "entities.sign-in-method"
+        "entities.tenancy-group"
         "entities.membership"
         "entities.service-access"
+        "entities.given-role"
       ]
       performs: [
         "entities.invite.lifecycles.status.transitions.accept-address"
@@ -1174,7 +1562,10 @@ type Mutation {
       enforces: [
         "entities.person.rules.verified-first"
         "entities.person.rules.invited-only"
-        "entities.person.rules.in-the-group"
+        "entities.tenancy-group.rules.made-with-its-person"
+        "entities.tenancy-group.rules.first-name"
+        "entities.service-access.rules.works-where-they-are"
+        "entities.invite.rules.gives-only-new-services"
         "entities.person.rules.invitation-kept"
         "entities.person-address.identity"
         "entities.person-address.rules.verified-first"
@@ -1210,11 +1601,12 @@ type Mutation {
 
   - An invite code that opens this service, for a sign-in that
     belongs to nobody and whose address is nobody's: it becomes a new
-    person.
+    person, with a tenancy group of their own.
   - An invite code that opens this service, for an active way to sign
-    in of a person: they may use the services it opens too, and keep
-    the role they have in any they may use. A removed person is let
-    back in, as the same person. The address of the sign-in doesn't
+    in of a person: they may use the services it opens too, and
+    nothing changes for them in any they may use. A removed person
+    is let back in, as the same person. The address of the sign-in
+    doesn't
     matter here, verified or not and whoever has it.
   - An account code of a person who may use this service, for a
     sign-in that belongs to nobody and whose address is nobody's or
@@ -1245,13 +1637,13 @@ type Mutation {
 
   `audience` is the one the issuer is issuing this token for, as the
   issuer itself says and as the Action's settings list it, never what
-  the request asked for. For one the settings don't list, the Action
-  refuses the sign-in without calling. One that isn't known here is a
-  service nobody may use. `issuer` and `subject` are the token's `iss`
-  and the issuer's own ID for the sign-in, such as
-  "google-oauth2|1059". One of the three that breaks its format is
-  bad input. These two, `address` and `providerVouches` come from the
-  issuer's own record of this sign-in, never from a form field.
+  the request asked for. One the settings don't list is never sent
+  here. One that isn't known here is a service nobody may use.
+  `issuer` and `subject` are the token's `iss` and the issuer's own
+  ID for the sign-in, such as "google-oauth2|1059". One of the three
+  that breaks its format is bad input. These two, `address` and
+  `providerVouches` come from the issuer's own record of this
+  sign-in, never from a form field.
 
   `address` is the one the provider gave at this sign-in, whether or
   not it is verified. Leave it out when there is none. One that isn't
@@ -1276,21 +1668,26 @@ type Mutation {
         "entities.person"
         "entities.person-address"
         "entities.sign-in-method"
+        "entities.tenancy-group"
         "entities.membership"
         "entities.service-access"
+        "entities.given-role"
       ]
       performs: [
         "entities.invite.lifecycles.status.transitions.use-code"
         "entities.account-code.lifecycles.status.transitions.use"
+        "entities.person.lifecycles.status.transitions.return-by-code"
       ]
       changes: [
         "entities.sign-in-method.properties.verified-address"
-        "entities.person.properties.default-tenancy-group"
       ]
       enforces: [
         "entities.person.rules.verified-first"
         "entities.person.rules.invited-only"
-        "entities.person.rules.in-the-group"
+        "entities.tenancy-group.rules.made-with-its-person"
+        "entities.tenancy-group.rules.first-name"
+        "entities.service-access.rules.works-where-they-are"
+        "entities.invite.rules.gives-only-new-services"
         "entities.person.rules.invitation-kept"
         "entities.person-address.identity"
         "entities.person-address.rules.verified-first"
@@ -1321,8 +1718,10 @@ type Mutation {
   For the membership Action only.
 
   It lets nobody in and gives nobody the address: call
-  `resolveSignIn` next. Recording it again changes nothing, and
-  `verifiedAt` stays the first time.
+  `resolveSignIn` next. When it is recorded already, the answer is
+  the error `AddressAlreadyVerified`, and nothing is written
+  anywhere, not even that this ran. The Action takes that for
+  success.
 
   `issuer` and `subject` are the token's `iss` and the issuer's own ID
   for the sign-in, and `address` is the one the provider gave at this
@@ -1352,18 +1751,15 @@ type Mutation {
 input ServiceWithRole {
   service: ID! @spec(path: "entities.service")
   role: ServiceAccessRole! = MEMBER
+  otherRoles: [ID!]! = [] @spec(path: "entities.service-role")
 }
 
 type MakeServiceKnownPayload {
   service: Service
+  errors: [MakeServiceKnownError!]!
 }
 
-type CreateTenancyGroupPayload {
-  tenancyGroup: TenancyGroup
-  errors: [CreateTenancyGroupError!]!
-}
-
-union CreateTenancyGroupError = TenancyGroupExists
+union MakeServiceKnownError = ServiceAlreadyKnown
 
 type RenameTenancyGroupPayload {
   tenancyGroup: TenancyGroup
@@ -1372,12 +1768,37 @@ type RenameTenancyGroupPayload {
 
 union RenameTenancyGroupError = NotFound
 
-type RemoveTenancyGroupPayload {
-  id: ID
-  errors: [RemoveTenancyGroupError!]!
+type ChangeTenantIdPayload {
+  tenancyGroup: TenancyGroup
+  errors: [ChangeTenantIdError!]!
 }
 
-union RemoveTenancyGroupError = NotFound | TenancyGroupUsed
+union ChangeTenantIdError = NotFound | TenantIdTaken
+
+type PutInTenancyGroupPayload {
+  membership: Membership
+  errors: [PutInTenancyGroupError!]!
+}
+
+union PutInTenancyGroupError =
+  | NotFound
+  | OwnTenancyGroup
+  | ServiceNotAllowed
+  | TooManyTenancyGroups
+
+type RemoveFromTenancyGroupPayload {
+  id: ID
+  errors: [RemoveFromTenancyGroupError!]!
+}
+
+union RemoveFromTenancyGroupError = NotFound
+
+type ChangeDefaultTenancyGroupPayload {
+  serviceAccess: ServiceAccess
+  errors: [ChangeDefaultTenancyGroupError!]!
+}
+
+union ChangeDefaultTenancyGroupError = NotFound | NotInTenancyGroup
 
 type AddPersonByAddressPayload {
   invite: Invite
@@ -1386,10 +1807,9 @@ type AddPersonByAddressPayload {
 
 union AddPersonByAddressError =
   | NotFound
-  | TenancyGroupNeeded
+  | RoleNotDeclared
   | AddressAlreadyWaiting
   | AddressTaken
-  | PersonIdTaken
 
 type CreateInviteCodePayload {
   invite: Invite
@@ -1400,7 +1820,7 @@ type CreateInviteCodePayload {
   errors: [CreateInviteCodeError!]!
 }
 
-union CreateInviteCodeError = NotFound | TenancyGroupNeeded
+union CreateInviteCodeError = NotFound | RoleNotDeclared
 
 type WithdrawInvitePayload {
   invite: Invite
@@ -1454,6 +1874,13 @@ type RenamePersonPayload {
 
 union RenamePersonError = NotFound
 
+type ChangeUserIdPayload {
+  person: Person
+  errors: [ChangeUserIdError!]!
+}
+
+union ChangeUserIdError = NotFound | UserIdTaken
+
 type AllowServicePayload {
   serviceAccess: ServiceAccess
   errors: [AllowServiceError!]!
@@ -1467,6 +1894,20 @@ type ChangeServiceRolePayload {
 }
 
 union ChangeServiceRoleError = NotFound
+
+type GiveRolePayload {
+  givenRole: GivenRole
+  errors: [GiveRoleError!]!
+}
+
+union GiveRoleError = NotFound | AlreadyAdmin | RoleNotDeclared
+
+type TakeRoleAwayPayload {
+  id: ID
+  errors: [TakeRoleAwayError!]!
+}
+
+union TakeRoleAwayError = NotFound
 
 type RemoveServiceAccessPayload {
   id: ID
@@ -1509,7 +1950,10 @@ union UseSignInCodeError = VerifiedAddressNeeded | CodeRefused
 
 type RecordVerifiedAddressPayload {
   addressVerification: AddressVerification
+  errors: [RecordVerifiedAddressError!]!
 }
+
+union RecordVerifiedAddressError = AddressAlreadyVerified
 
 """
 An invite for this address is still waiting: `invite`.
@@ -1537,49 +1981,127 @@ type AddressTaken implements Error
 }
 
 """
-A person has this ID already, or an invite that still waits is to
-give it.
+The service is known with this name and these roles: `service`.
+Nothing was written.
 """
-type PersonIdTaken implements Error
+type ServiceAlreadyKnown implements Error
+  @spec(
+    path:
+      "entities.service.identity"
+  ) {
+  message: String!
+  service: Service!
+}
+
+"""
+The address was recorded for this sign-in before:
+`addressVerification`. Nothing was written.
+"""
+type AddressAlreadyVerified implements Error
+  @spec(
+    path:
+      "entities.address-verification.identity"
+  ) {
+  message: String!
+  addressVerification: AddressVerification!
+}
+
+"""
+This person has the user ID already: `person`. They may have been
+removed.
+"""
+type UserIdTaken implements Error
   @spec(
     path:
       "entities.person.rules.own-id"
   ) {
   message: String!
+  person: Person!
 }
 
 """
-There is no tenancy group yet for the person to join.
+This tenancy group has the tenant ID already: `tenancyGroup`.
 """
-type TenancyGroupNeeded implements Error
+type TenantIdTaken implements Error
   @spec(
     path:
-      "entities.invite.rules.group-first"
-  ) {
-  message: String!
-}
-
-"""
-There is a tenancy group already: `tenancyGroup`.
-"""
-type TenancyGroupExists implements Error
-  @spec(
-    path:
-      "entities.tenancy-group.identity"
+      "entities.tenancy-group.rules.chosen-id"
   ) {
   message: String!
   tenancyGroup: TenancyGroup!
 }
 
 """
-An invite was made, so the tenancy group stays.
+It is the person's own tenancy group, and they are always in it.
 """
-type TenancyGroupUsed implements Error
+type OwnTenancyGroup implements Error
   @spec(
     path:
-      "entities.tenancy-group.rules.removed-only-unused"
+      "entities.membership.rules.never-their-own"
   ) {
   message: String!
+}
+
+"""
+The person may not use this service. Let them in with
+`allowService` first.
+"""
+type ServiceNotAllowed implements Error
+  @spec(
+    path:
+      "entities.membership.rules.only-where-allowed"
+  ) {
+  message: String!
+}
+
+"""
+The person is in 16 tenancy groups for this service already, their
+own included.
+"""
+type TooManyTenancyGroups implements Error
+  @spec(
+    path:
+      "entities.membership.rules.at-most-sixteen"
+  ) {
+  message: String!
+}
+
+"""
+The person isn't in this tenancy group for this service. Put them in
+it with `putInTenancyGroup` first.
+"""
+type NotInTenancyGroup implements Error
+  @spec(
+    path:
+      "entities.service-access.rules.works-where-they-are"
+  ) {
+  message: String!
+}
+
+"""
+The service doesn't declare this role: `role`. It stopped declaring
+it, or the role is another service's.
+"""
+type RoleNotDeclared implements Error
+  @spec(
+    path:
+      "entities.given-role.rules.picked-from-the-list"
+  ) {
+  message: String!
+  role: ServiceRole!
+}
+
+"""
+The person is an admin of this service, who has every role it
+declares: `serviceAccess`.
+"""
+type AlreadyAdmin implements Error
+  @spec(
+    path:
+      "entities.given-role.rules.members-only"
+  ) {
+  message: String!
+  serviceAccess: ServiceAccess!
 }
 
 """

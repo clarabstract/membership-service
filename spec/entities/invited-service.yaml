@@ -1,15 +1,17 @@
 format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
 entity: invited-service
 description: >
-  That one invite opens one service, and what the person it lets in
-  is there.
+  That one invite opens one service, and which roles the person it
+  lets in gets there.
 identity:
   same-when: >
     Two are the same when they are of the same invite and the same
     service, whatever the role.
   referred-to-as: >
     By service and invite: "Wishlist, for Rook from work".
-label: "{properties.service}, for {properties.invite}"
+label: >
+  {properties.service}: {properties.standing},
+  for {properties.invite}
 properties:
   invite:
     type: entities.invite
@@ -28,7 +30,33 @@ properties:
     required: true
     default: member
     changeable: false
+  standing:
+    meaning: >
+      {properties.role} and the other roles it gives, in words
+    type: short-text
+    set-by: calculated
+    calculated:
+      rule: >
+        "member" or "admin"; and when it has any of
+        {definitions.other-roles}, ", also " and their names, in the
+        order of their ASCII codes, with ", " between them, each
+        followed by " (no longer declared)" when its
+        {entities.service-role.properties.declared} is no
+      examples:
+        - member
+        - "member, also AUDITOR"
+      when: always
 rules:
+  roles-from-the-list:
+    rule: >
+      Each of {definitions.other-roles} is one that this same service
+      declared when the invite was made, and there are none when
+      {properties.role} is admin. One it stopped declaring since is
+      given all the same, and allows nothing.
+    scope: entities
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
+      - framework-runtime:requirements.memberships.owner-manages
   at-least-one:
     rule: >
       Every invite opens at least one service. All of them are chosen
@@ -38,5 +66,14 @@ rules:
     serves:
       - framework-runtime:requirements.memberships.invited-people-only
       - framework-runtime:requirements.memberships.invited-by
+definitions:
+  other-roles:
+    kind: measure
+    definition: >
+      Every {entities.service-role} that the owner picked for this
+      service when the invite was made. None is added, changed or
+      taken away afterwards.
+    serves:
+      - framework-runtime:requirements.memberships.invited-people-only
 history:
   retention: for as long as its invite is kept

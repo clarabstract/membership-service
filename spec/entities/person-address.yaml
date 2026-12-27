@@ -12,7 +12,8 @@ identity:
     whoever they belong to: so an address is one person's at most,
     even when two people sign in with it at the same moment. One gets
     it, and the other is treated as if it had been taken before. One
-    that was let go of doesn't count.
+    that was let go of doesn't count. Whether an address is free is
+    never decided from a history.
 
     Addresses are compared in lower case, by Unicode's own mapping
     and not a language's, and otherwise character for character:
@@ -91,6 +92,7 @@ rules:
     serves:
       - framework-runtime:requirements.memberships.several-ways-to-sign-in
 history:
+  changes: true
   retention: >
     for as long as the membership service runs, also once the person
     is removed or it was let go of
