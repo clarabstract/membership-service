@@ -267,11 +267,6 @@ It gives the owner every role on the admin page, `SCRIPT` included, so that page
 also shows the four operations meant for the Action. Give the Action's credential
 `SCRIPT` alone. An applied migration can't be changed: add a new file.
 
-**Not yet deployable.** The setup makes a schema for record history in every
-service's database, and [pg-tenant-guard](../pg-tenant-guard) takes one table in it
-for a gap in the wall, so the service refuses to start. The guard has to accept that
-table first. Until then the tests that start the service fail.
-
 **No history is kept yet**, though the contract asks for one: after a person is taken
 out of a tenancy group, nothing says they were in it. `operation_run` has only who
 ran what, when. The setup makes what [pg-record-history](../pg-record-history) needs,
