@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { OPERATION_RUN_TABLE_SQL } from 'graphql-command-runner';
 import postgres, { type Sql, type TransactionSql } from 'postgres';
 import { startService, type RunningService, type ServiceSettings } from 'service-surfaces-host';
 import { startLocalIssuer, type LocalIssuer } from 'jwt-tenant-auth/local-issuer';
@@ -19,7 +18,7 @@ export interface MembershipDatabase {
   readonly owner: Sql;
 }
 
-/** A new database, set up by the deployment setup's own steps: migrations, key table, login, its settings and rights. */
+/** A new database, set up by the deployment setup's own steps: login, the runtime's tables, migrations and rights, in the order of its `apply`. */
 export async function createDatabase(server: ServerRole): Promise<MembershipDatabase> {
   const { port, user, password } = server;
   // `prepare` as the setup has it: it clears the session after each migration, prepared statements included.
@@ -33,17 +32,16 @@ export async function createDatabase(server: ServerRole): Promise<MembershipData
   const owner = connect(name);
   const login = `${name}_service`;
   const loginPassword = randomBytes(18).toString('hex');
-  const setup = new ServiceDatabase(owner, { login, schemas: ['public'] });
+  const setup = new ServiceDatabase(owner, { login, schemas: ['public'], sharedTables: [] });
   await setup.prepareRecord();
-  await setup.migrate(pendingMigrations(await readMigrationFiles(PACKAGE_FOLDER), await setup.appliedMigrations()));
-  await setup.requireSchemas();
-  await setup.makeKeyTable();
   await setup.setLoginPassword(loginPassword);
   await setup.setLoginSettings();
+  await setup.makeRuntimeTables();
+  await setup.migrate(pendingMigrations(await readMigrationFiles(PACKAGE_FOLDER), await setup.appliedMigrations()));
+  await setup.requireSchemas();
+  await setup.checkRuntimeTables();
   await setup.setRights();
   await setup.checkRights();
-  // The setup doesn't make the runner's record of who ran what yet, so this does.
-  await owner.unsafe(`${OPERATION_RUN_TABLE_SQL}; grant insert on operation_run to ${login}`);
   return { url: `postgresql://${login}:${loginPassword}@127.0.0.1:${port}/${name}?sslmode=disable`, owner };
 }
 
@@ -118,7 +116,6 @@ export async function startMembership(
   process.env['PUBLIC_ADDRESS'] = publicAddress;
   const running = await startService(service, {
     databaseUrl: database.url,
-    directDatabaseUrl: database.url,
     publicAddress,
     trustedIssuers: [issuer.trustedIssuer],
     http1Port: 0,

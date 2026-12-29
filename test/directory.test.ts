@@ -117,7 +117,7 @@ describe('making a service known', () => {
     const audience = newAudience();
     const runs = () => membership.database.owner.begin(async (tx) => {
       await tx`select set_config('app.tenant_id', ${uuid(DIRECTORY)}, true)`;
-      return (await tx`select count(*)::int as runs from operation_run`)[0]!['runs'];
+      return (await tx`select count(*)::int as runs from service_runtime.operation_run`)[0]!['runs'];
     });
     assert.ok((await runs()) > 0);
     for (const roles of [[], ['CHAT', 'A', 'B']]) {

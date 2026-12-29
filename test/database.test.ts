@@ -640,9 +640,8 @@ describe('the database itself', () => {
     const seen = await membership.asLogin(async (tx) => {
       await tx`select set_config('app.tenant_id', ${newId()}, true)`;
       const tables = await tx`select tablename as name from pg_tables where schemaname = 'public'`;
-      assert.equal(tables.length, 15);
-      const own = tables.filter(({ name }) => name !== 'idempotency_key' && name !== 'operation_run');
-      const counts = await Promise.all(own.map(({ name }) => tx`select id from ${tx(name)}`));
+      assert.equal(tables.length, 13);
+      const counts = await Promise.all(tables.map(({ name }) => tx`select id from ${tx(name)}`));
       return counts.flat().length;
     });
     assert.equal(seen, 0);

@@ -10,18 +10,20 @@ import { testServer } from './support/postgres-server.ts';
 
 describe('the deployment setup', () => {
   it('describes the service from its main entry', async () => {
-    assert.deepEqual(await describeService(PACKAGE_FOLDER, process.env), {
+    assert.deepEqual(await describeService(PACKAGE_FOLDER, process.env, { setsFixedCallers: true }), {
       name: 'membership',
-      scopes: { read: 'membership:read', write: 'membership:write' },
+      scopes: { read: 'membership:read', write: 'membership:write', admin: 'membership:admin' },
       schemas: ['public'],
       roles: ['CHAT', 'SCRIPT', 'OWNER'],
       adminUi: true,
+      sharedTables: [],
+      maxDatabaseConnections: 10,
       variables: {
         databaseUrl: 'DATABASE_URL',
-        directDatabaseUrl: 'DIRECT_DATABASE_URL',
         publicAddress: 'PUBLIC_ADDRESS',
         trustedIssuers: 'TRUSTED_ISSUERS',
         signInApp: 'SIGN_IN_APP',
+        fixedCallerIssuers: 'FIXED_CALLER_ISSUERS',
       },
     });
   });
@@ -42,7 +44,6 @@ describe('the deployment setup', () => {
         NODE_ENV: 'production',
         PORT: String(port),
         DATABASE_URL: database.url,
-        DIRECT_DATABASE_URL: database.url,
         PUBLIC_ADDRESS: 'https://membership.example.org',
         TRUSTED_ISSUERS: JSON.stringify([
           { issuer, keysUrl: `${issuer}.well-known/jwks.json`, claims: { provider: 'auth0', namespace: 'https://membership.example.org/' } },

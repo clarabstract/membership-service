@@ -267,23 +267,18 @@ It gives the owner every role on the admin page, `SCRIPT` included, so that page
 also shows the four operations meant for the Action. Give the Action's credential
 `SCRIPT` alone. An applied migration can't be changed: add a new file.
 
-**Not yet deployable.** What the other packages still owe it:
+**Not yet deployable.** The setup makes a schema for record history in every
+service's database, and [pg-tenant-guard](../pg-tenant-guard) takes one table in it
+for a gap in the wall, so the service refuses to start. The guard has to accept that
+table first. Until then the tests that start the service fail.
 
-- The setup doesn't make the `operation_run` table, which every change writes to, or
-  let the service's login insert into it. The tests do that themselves.
-- Nothing asks for the `membership:admin` scope yet: not the admin page's sign-in,
-  nor the setup for the Action's credential. Without it nobody has a role.
-- **No history is kept yet**, though the contract asks for one: after a person is
-  taken out of a tenancy group, nothing says they were in it. `operation_run` has
-  only who ran what, when. [pg-record-history](../pg-record-history) does it, but the
-  setup has to install it for the service's login first.
-- `jsonrpc-surface` answers an edit of an outdated record as an unexpected error.
-  The admin page uses GraphQL, which says `CONFLICT`.
+**No history is kept yet**, though the contract asks for one: after a person is taken
+out of a tenancy group, nothing says they were in it. `operation_run` has only who
+ran what, when. The setup makes what [pg-record-history](../pg-record-history) needs,
+but no migration here puts it on this service's tables.
 
-In the setup's config, set `script.access` to `read-and-write`, since `init`
-writes `read`: this is the Action's credential, and every call it makes needs
-`membership:write` and `membership:admin`. The setup can't give write alone yet. The read scope that
-comes with it opens nothing here, because every query is for `OWNER` only.
+`jsonrpc-surface` answers an edit of an outdated record as an unexpected error. The
+admin page uses GraphQL, which says `CONFLICT`.
 
 ## Not verified
 
