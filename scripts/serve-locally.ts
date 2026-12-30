@@ -22,5 +22,5 @@ Ctrl+C stops it.`);
 
 await once(process, 'SIGINT');
 await membership.close();
-await postgres.stop();
+postgres.stop();
 process.exit();
