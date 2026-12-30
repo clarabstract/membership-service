@@ -1,4 +1,4 @@
-format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+format: https://github.com/clarabstract/spec-component/blob/v0.10/references/entity-spec-format.md
 entity: person
 description: >
   Someone the owner let in: one account, which is who they are to
@@ -20,7 +20,9 @@ identity:
   serves:
     - framework-runtime:requirements.memberships.one-sign-in
     - framework-runtime:requirements.memberships.several-ways-to-sign-in
-label: "{properties.name}, joined {properties.joined-at}"
+label: >
+  {properties.name} (joined
+  {properties.joined-at, date, ::yMMM})
 properties:
   name:
     meaning: >
