@@ -272,9 +272,6 @@ out of a tenancy group, nothing says they were in it. `operation_run` has only w
 ran what, when. The setup makes what [pg-record-history](../pg-record-history) needs,
 but no migration here puts it on this service's tables.
 
-`jsonrpc-surface` answers an edit of an outdated record as an unexpected error. The
-admin page uses GraphQL, which says `CONFLICT`.
-
 ## Not verified
 
 - A deployment: Cloud Run, Neon and its pooler, and real Auth0 tokens.

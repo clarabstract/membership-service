@@ -11,7 +11,9 @@ import { testServer } from './support/postgres-server.ts';
 describe('the deployment setup', () => {
   it('describes the service from its main entry', async () => {
     assert.deepEqual(await describeService(PACKAGE_FOLDER, process.env, { setsFixedCallers: true }), {
+      packageName: 'membership-service',
       name: 'membership',
+      skills: [],
       scopes: { read: 'membership:read', write: 'membership:write', admin: 'membership:admin' },
       schemas: ['public'],
       roles: ['CHAT', 'SCRIPT', 'OWNER'],

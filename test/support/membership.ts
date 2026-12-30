@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { describeService } from 'graphql-command-runner';
 import postgres, { type Sql, type TransactionSql } from 'postgres';
 import { startService, type RunningService, type ServiceSettings } from 'service-surfaces-host';
 import { startLocalIssuer, type LocalIssuer } from 'jwt-tenant-auth/local-issuer';
@@ -44,6 +45,9 @@ export async function createDatabase(server: ServerRole): Promise<MembershipData
   await setup.checkRights();
   return { url: `postgresql://${login}:${loginPassword}@127.0.0.1:${port}/${name}?sslmode=disable`, owner };
 }
+
+/** The document the admin page sends for each operation. */
+const DOCUMENTS = new Map(describeService(service).operations.map(({ name, responseDocument }) => [name, responseDocument]));
 
 /** The one tenant this service's own callers have. */
 export const DIRECTORY = '01jdq8m2k4t9v6x3c5b7n0p2r5';
@@ -92,8 +96,8 @@ export interface RunningMembership {
   /** Calls an operation over JSON-RPC, as the membership Action does. */
   call(caller: CallerName, operation: string, args?: object): Promise<Answer>;
   /**
-   * The owner's edit over GraphQL, as the admin page sends it: how it was refused, by code or by the declared error's name, or
-   * undefined when it worked. JSON-RPC can't be asked this: jsonrpc-surface still answers an outdated edit as an unexpected error.
+   * The owner's edit over GraphQL, sent as the admin page sends it: how it was refused, by code or by the declared error's name, or
+   * undefined when it worked.
    */
   editRefusal(operation: string, args: object): Promise<string | undefined>;
   /** Runs SQL in the directory tenant as the service's own login. */
@@ -143,7 +147,7 @@ export async function startMembership(
       const answer = await fetch(`${address}/graphql`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token('owner')}` },
-        body: JSON.stringify({ variables: args, extensions: { persistedQuery: { version: 1, sha256Hash: `admin-ui:${operation}` } } }),
+        body: JSON.stringify({ query: DOCUMENTS.get(operation), variables: args }),
       });
       const { data, errors } = (await answer.json()) as any;
       return errors?.[0].extensions.code ?? data[operation].errors[0]?.__typename;
