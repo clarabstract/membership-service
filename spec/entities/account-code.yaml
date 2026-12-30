@@ -1,4 +1,4 @@
-format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+format: https://github.com/clarabstract/spec-component/blob/v0.10/references/entity-spec-format.md
 entity: account-code
 description: >
   A code that adds one more way to sign in to one person's account.
@@ -11,7 +11,9 @@ identity:
     withdrawn. One that no longer waits doesn't count.
   referred-to-as: >
     By whose account it is for: "the account code for Rook".
-label: "Account code for {properties.person}"
+label: >
+  Account code for {properties.person},
+  made {properties.made-at, date, medium}
 properties:
   person:
     meaning: whose account it adds a way to sign in to

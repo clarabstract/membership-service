@@ -1,4 +1,4 @@
-format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+format: https://github.com/clarabstract/spec-component/blob/v0.10/references/entity-spec-format.md
 entity: invite
 description: >
   One way in for one person: a code they type, or a Google address
@@ -20,7 +20,9 @@ identity:
     by the same name need a different {properties.intended-for} each.
   referred-to-as: >
     By who it is for: "the code for Rook from work".
-label: "{properties.intended-for}"
+label: >
+  {properties.intended-for} (invited
+  {properties.made-at, date, medium})
 properties:
   intended-for:
     meaning: >
